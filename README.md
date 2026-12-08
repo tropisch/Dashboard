@@ -9,7 +9,5 @@ Widgets: Wetter (DWD via Bright Sky), Fahrt mit Stau (TomTom), mehrere Aktien-Wi
 4. Deploy -> http://SERVER:8080
 5. Updates: "Pull and redeploy" mit "Re-build image".
 
-## Funktionen
-- Depot und Kalender werden in den Einstellungen verwaltet.
-- Aktien-Widgets: beliebig viele hinzufügen/entfernen, Symbol oder ISIN, Börse wählbar (Standard Tradegate).
-- ISIN wird über die Yahoo-Suche in ein Tickersymbol aufgelöst.
+## Wichtig
+Jede Änderung an Aktien-Widgets, Depotpositionen und Kalendern wird sofort gespeichert. Es ist kein separater "Speichern"-Klick nötig.

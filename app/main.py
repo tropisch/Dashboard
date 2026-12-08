@@ -33,14 +33,11 @@ def db():
 
 def init_db():
     with db() as con:
-        con.executescript("""
-        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
-        """)
-        defaults = {
-            "widgets": "weather,route,stocks,portfolio,calendar",
-            "weather_location": "Berlin", "weather_lat": "52.52", "weather_lon": "13.405",
-            "route_from": "Berlin", "route_to": "Potsdam",
-            "stock_widgets": "[]", "holdings": "[]", "calendars": "[]"}
+        con.executescript("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        defaults = {"widgets": "weather,route,stocks,portfolio,calendar",
+                    "weather_location": "Berlin", "weather_lat": "52.52", "weather_lon": "13.405",
+                    "route_from": "Berlin", "route_to": "Potsdam",
+                    "stock_widgets": "[]", "holdings": "[]", "calendars": "[]"}
         for k, v in defaults.items():
             con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
 
@@ -78,16 +75,13 @@ def index():
 
 @app.get("/api/settings")
 def api_settings():
-    return jsonify({
-        "widgets": get_setting("widgets"),
-        "weather_location": get_setting("weather_location"),
-        "weather_lat": get_setting("weather_lat"),
-        "weather_lon": get_setting("weather_lon"),
-        "route_from": get_setting("route_from"),
-        "route_to": get_setting("route_to"),
-        "stock_widgets": get_json_setting("stock_widgets", []),
-        "holdings": get_json_setting("holdings", []),
-        "calendars": get_json_setting("calendars", [])})
+    return jsonify({"widgets": get_setting("widgets"),
+                    "weather_location": get_setting("weather_location"),
+                    "weather_lat": get_setting("weather_lat"), "weather_lon": get_setting("weather_lon"),
+                    "route_from": get_setting("route_from"), "route_to": get_setting("route_to"),
+                    "stock_widgets": get_json_setting("stock_widgets", []),
+                    "holdings": get_json_setting("holdings", []),
+                    "calendars": get_json_setting("calendars", [])})
 
 
 @app.post("/api/settings")
@@ -104,7 +98,7 @@ def api_save_settings():
 
 @app.get("/api/resolve")
 def api_resolve():
-    q = (request.args.get("q") or "").strip().upper()
+    q = (request.args.get("q") or "").strip()
     if not q:
         return jsonify([])
     try:
@@ -114,12 +108,12 @@ def api_resolve():
         r.raise_for_status()
         out = []
         for x in r.json().get("quotes", []):
-            sym = x.get("symbol")
-            if not sym:
-                continue
-            out.append({"symbol": sym, "name": x.get("shortname") or x.get("longname") or sym,
-                        "exchange": x.get("exchDisp") or x.get("exchange") or "",
-                        "type": x.get("quoteType") or "", "isin": q if ISIN_RE.match(q) else None})
+            if x.get("symbol"):
+                out.append({"symbol": x["symbol"],
+                            "name": x.get("shortname") or x.get("longname") or x["symbol"],
+                            "exchange": x.get("exchDisp") or x.get("exchange") or "",
+                            "type": x.get("quoteType") or "",
+                            "isin": q.upper() if ISIN_RE.match(q.upper()) else None})
         return jsonify(out)
     except Exception as e:
         return jsonify({"error": str(e)}), 502
@@ -189,7 +183,7 @@ def ysym(symbol, exchange):
 def api_stock():
     wid = request.args.get("id")
     widgets = get_json_setting("stock_widgets", [])
-    w = next((x for x in widgets if x["id"] == wid), None)
+    w = next((x for x in widgets if x.get("id") == wid), None)
     if not w:
         return jsonify({"error": "Widget nicht gefunden"}), 404
     symbol, ex = w["symbol"], w.get("exchange", "Tradegate")
