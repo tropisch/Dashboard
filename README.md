@@ -10,4 +10,6 @@ Widgets: Wetter (DWD via Bright Sky), Fahrt mit Stau (TomTom), mehrere Aktien-Wi
 5. Updates: "Pull and redeploy" mit "Re-build image".
 
 ## Wichtig
-Jede Änderung an Aktien-Widgets, Depotpositionen und Kalendern wird sofort gespeichert. Es ist kein separater "Speichern"-Klick nötig.
+- Jede Änderung an Aktien-Widgets, Depotpositionen und Kalendern wird sofort gespeichert.
+- Funktioniert auch beim Zugriff über http://IP:8080 (kein HTTPS erforderlich).
+- ISIN-Suche: z. B. IE00B4L5Y983 -> iShares Core MSCI World UCITS ETF (IWDA.AS / IWDA.L).

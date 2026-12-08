@@ -20,7 +20,9 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "dashboard.db"
 TOMTOM_API_KEY = os.environ.get("TOMTOM_API_KEY", "").strip()
 ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; PersonalDashboard/1.0)"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                         "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+           "Accept": "application/json"}
 EXCHANGES = {"Tradegate": ".DE", "Xetra": ".DE", "Frankfurt": ".F",
              "NASDAQ": "", "NYSE": "", "LSE": ".L"}
 
@@ -96,18 +98,33 @@ def api_save_settings():
     return jsonify({"ok": True})
 
 
+def yahoo_search(q):
+    last_error = None
+    for host in ("query2.finance.yahoo.com", "query1.finance.yahoo.com"):
+        try:
+            r = requests.get(f"https://{host}/v1/finance/search",
+                             params={"q": q, "quotesCount": 10, "newsCount": 0,
+                                     "lang": "de", "region": "DE"},
+                             headers=HEADERS, timeout=12)
+            r.raise_for_status()
+            quotes = r.json().get("quotes", [])
+            if quotes:
+                return quotes
+            last_error = "Keine Treffer"
+        except Exception as e:
+            last_error = str(e)
+    raise ValueError(last_error or "Suche fehlgeschlagen")
+
+
 @app.get("/api/resolve")
 def api_resolve():
     q = (request.args.get("q") or "").strip()
     if not q:
         return jsonify([])
     try:
-        r = requests.get("https://query2.finance.yahoo.com/v1/finance/search",
-                         params={"q": q, "quotesCount": 10, "newsCount": 0, "lang": "de", "region": "DE"},
-                         headers=HEADERS, timeout=10)
-        r.raise_for_status()
+        quotes = yahoo_search(q)
         out = []
-        for x in r.json().get("quotes", []):
+        for x in quotes:
             if x.get("symbol"):
                 out.append({"symbol": x["symbol"],
                             "name": x.get("shortname") or x.get("longname") or x["symbol"],
@@ -116,7 +133,7 @@ def api_resolve():
                             "isin": q.upper() if ISIN_RE.match(q.upper()) else None})
         return jsonify(out)
     except Exception as e:
-        return jsonify({"error": str(e)}), 502
+        return jsonify({"error": f"Suche fehlgeschlagen: {e}"}), 502
 
 
 @app.get("/api/weather")

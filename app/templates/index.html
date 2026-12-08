@@ -20,7 +20,7 @@ th,td{text-align:left;padding:.3rem;border-bottom:1px solid #334155}
 form,.grid{display:grid;gap:.5rem;margin-top:.7rem}
 .row{display:flex;gap:.5rem}.big{font-size:1.8rem;font-weight:700}
 .x{background:#ef4444;color:#fff;padding:.1rem .4rem}
-.warn{color:#fbbf24}.ok{color:#4ade80}
+.warn{color:#fbbf24}.ok{color:#4ade80}.err{color:#f87171}
 label{display:block;font-size:.85rem}
 .chip{display:flex;gap:.5rem;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;padding:.4rem .6rem;border-radius:10px;font-size:.85rem;margin-bottom:.35rem}
 </style></head><body>
@@ -46,7 +46,7 @@ label{display:block;font-size:.85rem}
 <h3>Aktien-Widgets</h3>
 <div id="stock_widget_list"></div>
 <label>Symbol oder ISIN suchen</label>
-<div class="row"><input id="sw_query" placeholder="z. B. SAP oder DE0007164600">
+<div class="row"><input id="sw_query" placeholder="z. B. SAP oder IE00B4L5Y983">
 <select id="sw_exchange"><option>Tradegate</option><option>Xetra</option><option>Frankfurt</option><option>NASDAQ</option><option>NYSE</option><option>LSE</option></select>
 <button onclick="searchStock()">Suchen</button></div>
 <select id="sw_res" class="hidden" onchange="pickStock()"></select>
@@ -55,7 +55,7 @@ label{display:block;font-size:.85rem}
 <h3>Depot</h3>
 <div id="holdings_list"></div>
 <label>Symbol oder ISIN suchen</label>
-<div class="row"><input id="h_query" placeholder="z. B. SAP oder DE0007164600">
+<div class="row"><input id="h_query" placeholder="z. B. SAP oder IE00B4L5Y983">
 <select id="h_exchange"><option>Tradegate</option><option>Xetra</option><option>Frankfurt</option><option>NASDAQ</option><option>NYSE</option><option>LSE</option></select>
 <button onclick="searchHolding()">Suchen</button></div>
 <select id="h_res" class="hidden" onchange="pickHolding()"></select>
@@ -85,9 +85,11 @@ const $=i=>document.getElementById(i);
 const WID=['weather','route','stocks','portfolio','calendar'];
 const eur=n=>(n==null?'-':Number(n).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2}));
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-async function j(u,o){const r=await fetch(u,o);const d=await r.json();if(!r.ok)throw new Error(d.error||r.statusText);return d}
+function uid(){return 'id-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)}
+async function j(u,o){const r=await fetch(u,o);let d;try{d=await r.json()}catch(e){throw new Error('Ungültige Serverantwort')}if(!r.ok)throw new Error(d.error||r.statusText);return d}
 const post=(u,b)=>j(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
-let S={stock_widgets:[],holdings:[],calendars:[]},stockPick=null,holdingPick=null;
+let S={widgets:'',stock_widgets:[],holdings:[],calendars:[]};
+let stockResults=[],holdingResults=[],stockPick=null,holdingPick=null;
 
 async function loadSettings(){S=await j('/api/settings');
 for(const k of ['weather_location','weather_lat','weather_lon','route_from','route_to']){if($(k))$(k).value=S[k]||''}
@@ -102,68 +104,82 @@ S=await j('/api/settings');renderStockWidgets();renderHoldings();renderCals()}
 
 function renderStockWidgets(){$('stock_widget_list').innerHTML=S.stock_widgets.map(w=>
 `<div class=chip><span>${esc(w.name||w.symbol)}<br><span class=small>${esc(w.symbol)} · ${esc(w.exchange||'')}</span></span><button class=x onclick="delStock('${w.id}')">×</button></div>`).join('')||'<span class=small>Noch keine Aktien-Widgets.</span>'}
-async function searchStock(){try{const r=await j('/api/resolve?q='+encodeURIComponent($('sw_query').value));
-$('sw_res').innerHTML='<option value="">— bitte auswählen —</option>'+r.map((x,i)=>`<option value="${i}">${esc(x.symbol)} — ${esc(x.name)} (${esc(x.exchange)})</option>`).join('');
-$('sw_res').classList.toggle('hidden',!r.length);stockPick=null;pickStock()}catch(e){alert(e.message)}}
-function pickStock(){const i=$('sw_res').value;stockPick=i===''?null:null}
+
+async function searchStock(){
+try{stockResults=await j('/api/resolve?q='+encodeURIComponent($('sw_query').value));
+$('sw_res').innerHTML='<option value="">— bitte auswählen —</option>'+stockResults.map((x,i)=>
+`<option value="${i}">${esc(x.symbol)} — ${esc(x.name)} (${esc(x.exchange)})</option>`).join('');
+$('sw_res').classList.toggle('hidden',stockResults.length===0);
+stockPick=null;pickStock()}catch(e){alert('Suche fehlgeschlagen: '+e.message)}}
+
+function pickStock(){const i=parseInt($('sw_res').value,10);stockPick=Number.isInteger(i)&&stockResults[i]?stockResults[i]:null}
+
 async function addStockWidget(){
-const i=$('sw_res').value;
-if(i==='')return alert('Bitte zuerst ein Suchergebnis auswählen.');
-const r=await j('/api/resolve?q='+encodeURIComponent($('sw_query').value));
-const pick=r[parseInt(i,10)];
-if(!pick)return alert('Bitte erneut suchen und ein Ergebnis auswählen.');
-S.stock_widgets.push({id:crypto.randomUUID(),symbol:pick.symbol,name:pick.name,exchange:$('sw_exchange').value});
-$('sw_query').value='';$('sw_res').value='';$('sw_res').classList.add('hidden');
-await saveLists();stocks()}
-async function delStock(id){S.stock_widgets=S.stock_widgets.filter(x=>x.id!==id);await saveLists();stocks()}
+try{
+if(!stockPick){if($('sw_res').value==='')throw new Error('Bitte zuerst ein Suchergebnis auswählen.');pickStock()}
+if(!stockPick)throw new Error('Bitte zuerst ein Suchergebnis auswählen.');
+S.stock_widgets.push({id:uid(),symbol:stockPick.symbol,name:stockPick.name,exchange:$('sw_exchange').value});
+$('sw_query').value='';$('sw_res').value='';$('sw_res').classList.add('hidden');stockPick=null;
+await saveLists();await stocks()}catch(e){alert(e.message)}}
+
+async function delStock(id){try{S.stock_widgets=S.stock_widgets.filter(x=>x.id!==id);await saveLists();await stocks()}catch(e){alert(e.message)}}
 
 function renderHoldings(){$('holdings_list').innerHTML=S.holdings.map((h,i)=>
 `<div class=chip><span>${esc(h.name||h.symbol)}<br><span class=small>${esc(h.symbol)} · ${esc(h.purchase_date)}</span></span><button class=x onclick="delHolding(${i})">×</button></div>`).join('')||'<span class=small>Noch keine Depotpositionen.</span>'}
-async function searchHolding(){try{const r=await j('/api/resolve?q='+encodeURIComponent($('h_query').value));
-$('h_res').innerHTML='<option value="">— bitte auswählen —</option>'+r.map((x,i)=>`<option value="${i}">${esc(x.symbol)} — ${esc(x.name)} (${esc(x.exchange)})</option>`).join('');
-$('h_res').classList.toggle('hidden',!r.length);holdingPick=null;pickHolding()}catch(e){alert(e.message)}}
-function pickHolding(){holdingPick=$('h_res').value===''?null:null}
+
+async function searchHolding(){
+try{holdingResults=await j('/api/resolve?q='+encodeURIComponent($('h_query').value));
+$('h_res').innerHTML='<option value="">— bitte auswählen —</option>'+holdingResults.map((x,i)=>
+`<option value="${i}">${esc(x.symbol)} — ${esc(x.name)} (${esc(x.exchange)})</option>`).join('');
+$('h_res').classList.toggle('hidden',holdingResults.length===0);
+holdingPick=null;pickHolding()}catch(e){alert('Suche fehlgeschlagen: '+e.message)}}
+
+function pickHolding(){const i=parseInt($('h_res').value,10);holdingPick=Number.isInteger(i)&&holdingResults[i]?holdingResults[i]:null}
+
 async function addHolding(){
-const i=$('h_res').value;
-if(i==='')return alert('Bitte zuerst ein Suchergebnis auswählen.');
-if(!$('h_date').value)return alert('Kaufdatum erforderlich.');
-if(!$('h_qty').value&&!$('h_val').value)return alert('Anzahl oder Kaufwert erforderlich.');
-const r=await j('/api/resolve?q='+encodeURIComponent($('h_query').value));
-const pick=r[parseInt(i,10)];
-if(!pick)return alert('Bitte erneut suchen und ein Ergebnis auswählen.');
-S.holdings.push({id:crypto.randomUUID(),symbol:pick.symbol,name:pick.name,isin:pick.isin,
+try{
+if(!holdingPick){if($('h_res').value==='')throw new Error('Bitte zuerst ein Suchergebnis auswählen.');pickHolding()}
+if(!holdingPick)throw new Error('Bitte zuerst ein Suchergebnis auswählen.');
+if(!$('h_date').value)throw new Error('Kaufdatum erforderlich.');
+if(!$('h_qty').value&&!$('h_val').value)throw new Error('Anzahl oder Kaufwert erforderlich.');
+S.holdings.push({id:uid(),symbol:holdingPick.symbol,name:holdingPick.name,isin:holdingPick.isin,
 asset_type:$('h_type').value,exchange:$('h_exchange').value,purchase_date:$('h_date').value,
 quantity:parseFloat($('h_qty').value)||null,purchase_value:parseFloat($('h_val').value)||null});
-$('h_query').value='';$('h_res').value='';$('h_res').classList.add('hidden');$('h_qty').value='';$('h_val').value='';
-await saveLists();portfolio()}
-function delHolding(i){S.holdings.splice(i,1);saveLists().then(portfolio)}
+$('h_query').value='';$('h_res').value='';$('h_res').classList.add('hidden');$('h_qty').value='';$('h_val').value='';holdingPick=null;
+await saveLists();await portfolio()}catch(e){alert(e.message)}}
+
+async function delHolding(i){try{S.holdings.splice(i,1);await saveLists();await portfolio()}catch(e){alert(e.message)}}
 
 function renderCals(){$('cal_list').innerHTML=S.calendars.map((c,i)=>
 `<div class=chip><span>${esc(c.name)}<br><span class=small>${esc(c.url)}</span></span><button class=x onclick="delCal(${i})">×</button></div>`).join('')||'<span class=small>Noch keine Kalender.</span>'}
-async function addCal(){if(!$('c_name').value||!$('c_url').value)return alert('Name und URL erforderlich.');
-S.calendars.push({id:crypto.randomUUID(),name:$('c_name').value,url:$('c_url').value});
-$('c_name').value='';$('c_url').value='';await saveLists();calendar()}
-function delCal(i){S.calendars.splice(i,1);saveLists().then(calendar)}
 
-async function saveWidgets(){const w=[...document.querySelectorAll('#wtoggles input:checked')].map(x=>x.value).join(',');
+async function addCal(){try{
+if(!$('c_name').value||!$('c_url').value)throw new Error('Name und URL erforderlich.');
+S.calendars.push({id:uid(),name:$('c_name').value,url:$('c_url').value});
+$('c_name').value='';$('c_url').value='';await saveLists();await calendar()}catch(e){alert(e.message)}}
+
+async function delCal(i){try{S.calendars.splice(i,1);await saveLists();await calendar()}catch(e){alert(e.message)}}
+
+async function saveWidgets(){try{
+const w=[...document.querySelectorAll('#wtoggles input:checked')].map(x=>x.value).join(',');
 await post('/api/settings',{widgets:w,weather_location:$('weather_location').value,weather_lat:$('weather_lat').value,
 weather_lon:$('weather_lon').value,route_from:$('route_from').value,route_to:$('route_to').value});
-location.reload()}
+location.reload()}catch(e){alert(e.message)}}
 function toggleSettings(){$('settings').classList.toggle('hidden')}
 
-async function weather(){try{const d=await j('/api/weather');$('weather').innerHTML=`<b>${esc(d.location)}</b><div class=big>${d.temperature??'-'} °C</div>${esc(d.condition)}<br>Wind ${d.wind_speed??'-'} km/h · Feuchte ${d.humidity??'-'} %<br><span class=small>${esc(d.source)}</span>`}catch(e){$('weather').textContent=e.message}}
+async function weather(){try{const d=await j('/api/weather');$('weather').innerHTML=`<b>${esc(d.location)}</b><div class=big>${d.temperature??'-'} °C</div>${esc(d.condition)}<br>Wind ${d.wind_speed??'-'} km/h · Feuchte ${d.humidity??'-'} %<br><span class=small>${esc(d.source)}</span>`}catch(e){$('weather').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function route(){try{const d=await j('/api/route');const cls=d.delay_min>=10?'warn':'ok';
-$('route').innerHTML=`<b>${esc(d.from)} → ${esc(d.to)}</b><div class=big>${d.duration_min} Min.</div>${d.distance_km} km<br><span class="${cls}">Stauverzögerung: ${d.delay_min} Min.</span><br><span class=small>Ohne Verkehr: ${d.free_flow_min??'-'} Min. · Quelle: TomTom</span>`}catch(e){$('route').textContent=e.message}}
+$('route').innerHTML=`<b>${esc(d.from)} → ${esc(d.to)}</b><div class=big>${d.duration_min} Min.</div>${d.distance_km} km<br><span class="${cls}">Stauverzögerung: ${d.delay_min} Min.</span><br><span class=small>Ohne Verkehr: ${d.free_flow_min??'-'} Min. · Quelle: TomTom</span>`}catch(e){$('route').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function stocks(){try{const ws=S.stock_widgets;if(!ws.length){$('stocks').textContent='Keine Aktien-Widgets konfiguriert.';return}
 const vals=await Promise.all(ws.map(w=>j('/api/stock?id='+w.id).catch(e=>({error:e.message,id:w.id}))));
-$('stocks').innerHTML=vals.map(d=>d.error?`<div style="margin-bottom:.7rem"><b>${esc(d.id)}</b><br><span class=small>${esc(d.error)}</span></div>`:
-`<div style="margin-bottom:.7rem"><b>${esc(d.name)}</b><br><span class=small>${esc(d.symbol)} · ${esc(d.exchange)}</span><div class=big>${eur(d.price)} ${esc(d.currency)}</div></div>`).join('')}catch(e){$('stocks').textContent=e.message}}
+$('stocks').innerHTML=vals.map(d=>d.error?`<div style="margin-bottom:.7rem"><b>${esc(d.id)}</b><br><span class=err>${esc(d.error)}</span></div>`:
+`<div style="margin-bottom:.7rem"><b>${esc(d.name)}</b><br><span class=small>${esc(d.symbol)} · ${esc(d.exchange)}</span><div class=big>${eur(d.price)} ${esc(d.currency)}</div></div>`).join('')}catch(e){$('stocks').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function portfolio(){try{const d=await j('/api/portfolio');
 let h=`<div class=big>${eur(d.total_value)}</div>Kaufwert ${eur(d.total_cost)} · G/V ${eur(d.profit)} (${d.profit_percent.toFixed(2)} %)<table><tr><th>Name</th><th>Kauf</th><th>Anz.</th><th>Kaufkurs</th><th>Jetzt</th><th>Wert</th></tr>`;
-d.holdings.forEach(x=>h+=`<tr><td>${esc(x.name||x.symbol)}</td><td>${esc(x.purchase_date)}</td><td>${x.quantity?x.quantity.toFixed(3):'-'}</td><td>${eur(x.purchase_price)}</td><td>${eur(x.current_price)}</td><td>${x.error?'Fehler':eur(x.current_value)}</td></tr>`);
-$('portfolio').innerHTML=h+'</table>'}catch(e){$('portfolio').textContent=e.message}}
+d.holdings.forEach(x=>h+=`<tr><td>${esc(x.name||x.symbol)}</td><td>${esc(x.purchase_date)}</td><td>${x.quantity?x.quantity.toFixed(3):'-'}</td><td>${eur(x.purchase_price)}</td><td>${eur(x.current_price)}</td><td>${x.error?'<span class=err>Fehler</span>':eur(x.current_value)}</td></tr>`);
+$('portfolio').innerHTML=h+'</table>'}catch(e){$('portfolio').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function calendar(){try{const d=await j('/api/calendar');
-$('calendar').innerHTML=d.events.length?'<ul>'+d.events.map(e=>`<li><b>${esc(e.time)}</b> ${esc(e.title)}<br><span class=small>${esc(e.calendar)} ${esc(e.location||'')}</span></li>`).join('')+'</ul>':'Heute keine Termine.'}catch(e){$('calendar').textContent=e.message}}
+$('calendar').innerHTML=d.events.length?'<ul>'+d.events.map(e=>`<li><b>${esc(e.time)}</b> ${esc(e.title)}<br><span class=small>${esc(e.calendar)} ${esc(e.location||'')}</span></li>`).join('')+'</ul>':'Heute keine Termine.'}catch(e){$('calendar').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 
-loadSettings().then(on=>{if(on.includes('weather'))weather();if(on.includes('route'))route();if(on.includes('stocks'))stocks();if(on.includes('portfolio'))portfolio();if(on.includes('calendar'))calendar()});
+loadSettings().then(on=>{if(on.includes('weather'))weather();if(on.includes('route'))route();if(on.includes('stocks'))stocks();if(on.includes('portfolio'))portfolio();if(on.includes('calendar'))calendar()}).catch(e=>alert('Initialisierung fehlgeschlagen: '+e.message));
 </script></body></html>
