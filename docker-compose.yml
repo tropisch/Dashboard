@@ -1,0 +1,15 @@
+services:
+  dashboard:
+    build: .
+    container_name: personal-dashboard
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - SECRET_KEY=${SECRET_KEY:-change-me}
+      - ORS_API_KEY=${ORS_API_KEY:-}
+      - TOMTOM_API_KEY=${TOMTOM_API_KEY:-}
+    volumes:
+      - dashboard-data:/app/data
+volumes:
+  dashboard-data:
