@@ -6,8 +6,8 @@
 :root{--bg:#0f172a;--card:#1e293b;--text:#e2e8f0;--acc:#38bdf8}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
 header{padding:1rem;display:flex;justify-content:space-between;align-items:center}
-h1{font-size:1.2rem;margin:0}h3{margin:.8rem 0 .4rem;font-size:.95rem}
-main{padding:1rem;display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+h1{font-size:1.2rem;margin:0}h3{margin:.8rem 0 .4rem;font-size:.95rem}h4{margin:.6rem 0 .3rem;font-size:.9rem}
+main{padding:1rem;display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
 .card{background:var(--card);border-radius:14px;padding:1rem;margin:0 1rem}
 main .card{margin:0}
 .card h2{margin:0 0 .7rem;font-size:1rem}
@@ -20,9 +20,12 @@ th,td{text-align:left;padding:.3rem;border-bottom:1px solid #334155}
 form,.grid{display:grid;gap:.5rem;margin-top:.7rem}
 .row{display:flex;gap:.5rem}.big{font-size:1.8rem;font-weight:700}
 .x{background:#ef4444;color:#fff;padding:.1rem .4rem}
-.warn{color:#fbbf24}.ok{color:#4ade80}.err{color:#f87171}
+.warn{color:#fbbf24}.ok{color:#4ade80}.err{color:#f87171}.down{color:#f87171}.up{color:#4ade80}
 label{display:block;font-size:.85rem}
 .chip{display:flex;gap:.5rem;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;padding:.4rem .6rem;border-radius:10px;font-size:.85rem;margin-bottom:.35rem}
+.alert{border-left:4px solid #f59e0b;background:#7c2d1233;padding:.5rem;border-radius:6px;margin:.4rem 0}
+.spark{display:flex;align-items:flex-end;gap:2px;height:40px;margin:.4rem 0}
+.spark div{flex:1;background:var(--acc);border-radius:2px 2px 0 0;min-height:2px}
 </style></head><body>
 <header><h1>Mein Dashboard</h1><button onclick="toggleSettings()">Einstellungen</button></header>
 
@@ -84,8 +87,12 @@ label{display:block;font-size:.85rem}
 const $=i=>document.getElementById(i);
 const WID=['weather','route','stocks','portfolio','calendar'];
 const eur=n=>(n==null?'-':Number(n).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2}));
+const pct=n=>(n==null?'-':(n>=0?'+':'')+n.toFixed(2)+' %');
+const cls=n=>n==null?'':(n>=0?'up':'down');
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function uid(){return 'id-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)}
+function spark(hist){if(!hist||hist.length<2)return '';const v=hist.map(x=>x[1]);const mn=Math.min(...v),mx=Math.max(...v),rg=mx-mn||1;
+return `<div class=spark>${v.map(x=>`<div style="height:${5+((x-mn)/rg)*35}px"></div>`).join('')}</div>`}
 async function j(u,o){const r=await fetch(u,o);let d;try{d=await r.json()}catch(e){throw new Error('Ungültige Serverantwort')}if(!r.ok)throw new Error(d.error||r.statusText);return d}
 const post=(u,b)=>j(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 let S={widgets:'',stock_widgets:[],holdings:[],calendars:[]};
@@ -98,46 +105,32 @@ document.querySelectorAll('#wtoggles input').forEach(c=>c.checked=on.includes(c.
 WID.forEach(w=>$('w-'+w).classList.toggle('hidden',!on.includes(w)));
 renderStockWidgets();renderHoldings();renderCals();return on}
 
-async function saveLists(){
-await post('/api/settings',{stock_widgets:S.stock_widgets,holdings:S.holdings,calendars:S.calendars});
+async function saveLists(){await post('/api/settings',{stock_widgets:S.stock_widgets,holdings:S.holdings,calendars:S.calendars});
 S=await j('/api/settings');renderStockWidgets();renderHoldings();renderCals()}
 
 function renderStockWidgets(){$('stock_widget_list').innerHTML=S.stock_widgets.map(w=>
 `<div class=chip><span>${esc(w.name||w.symbol)}<br><span class=small>${esc(w.symbol)} · ${esc(w.exchange||'')}</span></span><button class=x onclick="delStock('${w.id}')">×</button></div>`).join('')||'<span class=small>Noch keine Aktien-Widgets.</span>'}
-
-async function searchStock(){
-try{stockResults=await j('/api/resolve?q='+encodeURIComponent($('sw_query').value));
+async function searchStock(){try{stockResults=await j('/api/resolve?q='+encodeURIComponent($('sw_query').value));
 $('sw_res').innerHTML='<option value="">— bitte auswählen —</option>'+stockResults.map((x,i)=>
 `<option value="${i}">${esc(x.symbol)} — ${esc(x.name)} (${esc(x.exchange)})</option>`).join('');
-$('sw_res').classList.toggle('hidden',stockResults.length===0);
-stockPick=null;pickStock()}catch(e){alert('Suche fehlgeschlagen: '+e.message)}}
-
+$('sw_res').classList.toggle('hidden',stockResults.length===0);stockPick=null;pickStock()}catch(e){alert('Suche fehlgeschlagen: '+e.message)}}
 function pickStock(){const i=parseInt($('sw_res').value,10);stockPick=Number.isInteger(i)&&stockResults[i]?stockResults[i]:null}
-
-async function addStockWidget(){
-try{
+async function addStockWidget(){try{
 if(!stockPick){if($('sw_res').value==='')throw new Error('Bitte zuerst ein Suchergebnis auswählen.');pickStock()}
 if(!stockPick)throw new Error('Bitte zuerst ein Suchergebnis auswählen.');
 S.stock_widgets.push({id:uid(),symbol:stockPick.symbol,name:stockPick.name,exchange:$('sw_exchange').value});
 $('sw_query').value='';$('sw_res').value='';$('sw_res').classList.add('hidden');stockPick=null;
 await saveLists();await stocks()}catch(e){alert(e.message)}}
-
 async function delStock(id){try{S.stock_widgets=S.stock_widgets.filter(x=>x.id!==id);await saveLists();await stocks()}catch(e){alert(e.message)}}
 
 function renderHoldings(){$('holdings_list').innerHTML=S.holdings.map((h,i)=>
 `<div class=chip><span>${esc(h.name||h.symbol)}<br><span class=small>${esc(h.symbol)} · ${esc(h.purchase_date)}</span></span><button class=x onclick="delHolding(${i})">×</button></div>`).join('')||'<span class=small>Noch keine Depotpositionen.</span>'}
-
-async function searchHolding(){
-try{holdingResults=await j('/api/resolve?q='+encodeURIComponent($('h_query').value));
+async function searchHolding(){try{holdingResults=await j('/api/resolve?q='+encodeURIComponent($('h_query').value));
 $('h_res').innerHTML='<option value="">— bitte auswählen —</option>'+holdingResults.map((x,i)=>
 `<option value="${i}">${esc(x.symbol)} — ${esc(x.name)} (${esc(x.exchange)})</option>`).join('');
-$('h_res').classList.toggle('hidden',holdingResults.length===0);
-holdingPick=null;pickHolding()}catch(e){alert('Suche fehlgeschlagen: '+e.message)}}
-
+$('h_res').classList.toggle('hidden',holdingResults.length===0);holdingPick=null;pickHolding()}catch(e){alert('Suche fehlgeschlagen: '+e.message)}}
 function pickHolding(){const i=parseInt($('h_res').value,10);holdingPick=Number.isInteger(i)&&holdingResults[i]?holdingResults[i]:null}
-
-async function addHolding(){
-try{
+async function addHolding(){try{
 if(!holdingPick){if($('h_res').value==='')throw new Error('Bitte zuerst ein Suchergebnis auswählen.');pickHolding()}
 if(!holdingPick)throw new Error('Bitte zuerst ein Suchergebnis auswählen.');
 if(!$('h_date').value)throw new Error('Kaufdatum erforderlich.');
@@ -147,36 +140,38 @@ asset_type:$('h_type').value,exchange:$('h_exchange').value,purchase_date:$('h_d
 quantity:parseFloat($('h_qty').value)||null,purchase_value:parseFloat($('h_val').value)||null});
 $('h_query').value='';$('h_res').value='';$('h_res').classList.add('hidden');$('h_qty').value='';$('h_val').value='';holdingPick=null;
 await saveLists();await portfolio()}catch(e){alert(e.message)}}
-
 async function delHolding(i){try{S.holdings.splice(i,1);await saveLists();await portfolio()}catch(e){alert(e.message)}}
 
 function renderCals(){$('cal_list').innerHTML=S.calendars.map((c,i)=>
 `<div class=chip><span>${esc(c.name)}<br><span class=small>${esc(c.url)}</span></span><button class=x onclick="delCal(${i})">×</button></div>`).join('')||'<span class=small>Noch keine Kalender.</span>'}
-
-async function addCal(){try{
-if(!$('c_name').value||!$('c_url').value)throw new Error('Name und URL erforderlich.');
+async function addCal(){try{if(!$('c_name').value||!$('c_url').value)throw new Error('Name und URL erforderlich.');
 S.calendars.push({id:uid(),name:$('c_name').value,url:$('c_url').value});
 $('c_name').value='';$('c_url').value='';await saveLists();await calendar()}catch(e){alert(e.message)}}
-
 async function delCal(i){try{S.calendars.splice(i,1);await saveLists();await calendar()}catch(e){alert(e.message)}}
 
-async function saveWidgets(){try{
-const w=[...document.querySelectorAll('#wtoggles input:checked')].map(x=>x.value).join(',');
+async function saveWidgets(){try{const w=[...document.querySelectorAll('#wtoggles input:checked')].map(x=>x.value).join(',');
 await post('/api/settings',{widgets:w,weather_location:$('weather_location').value,weather_lat:$('weather_lat').value,
 weather_lon:$('weather_lon').value,route_from:$('route_from').value,route_to:$('route_to').value});
 location.reload()}catch(e){alert(e.message)}}
 function toggleSettings(){$('settings').classList.toggle('hidden')}
 
-async function weather(){try{const d=await j('/api/weather');$('weather').innerHTML=`<b>${esc(d.location)}</b><div class=big>${d.temperature??'-'} °C</div>${esc(d.condition)}<br>Wind ${d.wind_speed??'-'} km/h · Feuchte ${d.humidity??'-'} %<br><span class=small>${esc(d.source)}</span>`}catch(e){$('weather').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
+async function weather(){try{const d=await j('/api/weather');const c=d.current,f=d.forecast;
+let warn=d.warnings.filter(w=>!w.error).map(w=>`<div class=alert><b>${esc(w.event||'Warnung')}</b> (${esc(w.severity||'')})<br>${esc(w.headline||'')}<br><span class=small>${esc((w.description||'').slice(0,240))}</span></div>`).join('');
+if(d.warnings.some(w=>w.error))warn+=`<div class=small>${esc(d.warnings.find(w=>w.error).error)}</div>`;
+$('weather').innerHTML=`<b>${esc(d.location)}</b><div class=big>${c.temperature??'-'} °C</div>${esc(c.condition)}<br>Wind ${c.wind_speed??'-'} km/h · Feuchte ${c.humidity??'-'} %<br>
+<h4>Heute</h4>Höchstwert ${f.max_temperature??'-'} °C · Tiefstwert ${f.min_temperature??'-'} °C<br>Niederschlag ${f.precipitation_sum??'-'} mm · max. Wind ${f.max_wind_speed??'-'} km/h
+<h4>Warnmeldungen</h4>${warn||'<span class=small>Keine Warnmeldungen im Umkreis gefunden.</span>'}
+<br><span class=small>${esc(d.source)}</span>`}catch(e){$('weather').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function route(){try{const d=await j('/api/route');const cls=d.delay_min>=10?'warn':'ok';
 $('route').innerHTML=`<b>${esc(d.from)} → ${esc(d.to)}</b><div class=big>${d.duration_min} Min.</div>${d.distance_km} km<br><span class="${cls}">Stauverzögerung: ${d.delay_min} Min.</span><br><span class=small>Ohne Verkehr: ${d.free_flow_min??'-'} Min. · Quelle: TomTom</span>`}catch(e){$('route').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function stocks(){try{const ws=S.stock_widgets;if(!ws.length){$('stocks').textContent='Keine Aktien-Widgets konfiguriert.';return}
 const vals=await Promise.all(ws.map(w=>j('/api/stock?id='+w.id).catch(e=>({error:e.message,id:w.id}))));
 $('stocks').innerHTML=vals.map(d=>d.error?`<div style="margin-bottom:.7rem"><b>${esc(d.id)}</b><br><span class=err>${esc(d.error)}</span></div>`:
-`<div style="margin-bottom:.7rem"><b>${esc(d.name)}</b><br><span class=small>${esc(d.symbol)} · ${esc(d.exchange)}</span><div class=big>${eur(d.price)} ${esc(d.currency)}</div></div>`).join('')}catch(e){$('stocks').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
+`<div style="margin-bottom:.8rem"><b>${esc(d.name)}</b><br><span class=small>${esc(d.symbol)} · ${esc(d.exchange)}</span><div class=big>${eur(d.price)} ${esc(d.currency)}</div><span class="${cls(d.trend_7d)}">7-Tage-Trend: ${pct(d.trend_7d)}</span>${spark(d.history)}</div>`).join('')}catch(e){$('stocks').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function portfolio(){try{const d=await j('/api/portfolio');
-let h=`<div class=big>${eur(d.total_value)}</div>Kaufwert ${eur(d.total_cost)} · G/V ${eur(d.profit)} (${d.profit_percent.toFixed(2)} %)<table><tr><th>Name</th><th>Kauf</th><th>Anz.</th><th>Kaufkurs</th><th>Jetzt</th><th>Wert</th></tr>`;
-d.holdings.forEach(x=>h+=`<tr><td>${esc(x.name||x.symbol)}</td><td>${esc(x.purchase_date)}</td><td>${x.quantity?x.quantity.toFixed(3):'-'}</td><td>${eur(x.purchase_price)}</td><td>${eur(x.current_price)}</td><td>${x.error?'<span class=err>Fehler</span>':eur(x.current_value)}</td></tr>`);
+let h=`<div class=big>${eur(d.total_value)}</div>Kaufwert ${eur(d.total_cost)}<br>Gesamtgewinn: <span class="${cls(d.profit)}">${eur(d.profit)}</span> (<span class="${cls(d.profit_percent)}">${pct(d.profit_percent)}</span>)<br>
+<b>7-Tage-Verlauf</b>${spark(d.history)}<table><tr><th>Name</th><th>Wert</th><th>Kaufwert</th><th>Gewinn</th><th>seit Kauf</th></tr>`;
+d.holdings.forEach(x=>h+=`<tr><td>${esc(x.name||x.symbol)}<br><span class=small>${esc(x.symbol)}</span></td><td>${eur(x.current_value)}</td><td>${eur(x.cost)}</td><td class="${cls(x.profit)}">${eur(x.profit)}</td><td class="${cls(x.profit_percent)}">${pct(x.profit_percent)}</td></tr>`);
 $('portfolio').innerHTML=h+'</table>'}catch(e){$('portfolio').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function calendar(){try{const d=await j('/api/calendar');
 $('calendar').innerHTML=d.events.length?'<ul>'+d.events.map(e=>`<li><b>${esc(e.time)}</b> ${esc(e.title)}<br><span class=small>${esc(e.calendar)} ${esc(e.location||'')}</span></li>`).join('')+'</ul>':'Heute keine Termine.'}catch(e){$('calendar').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}

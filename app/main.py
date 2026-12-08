@@ -138,16 +138,53 @@ def api_resolve():
 
 @app.get("/api/weather")
 def api_weather():
+    lat, lon = get_setting("weather_lat"), get_setting("weather_lon")
     try:
-        r = requests.get("https://api.brightsky.dev/current_weather",
-                         params={"lat": get_setting("weather_lat"), "lon": get_setting("weather_lon"),
-                                 "units": "dwd"}, timeout=10)
-        r.raise_for_status()
-        w = r.json()["weather"]
+        cur = requests.get("https://api.brightsky.dev/current_weather",
+                           params={"lat": lat, "lon": lon, "units": "dwd"}, timeout=10).json()["weather"]
+        today = date.today()
+        fc = requests.get("https://api.brightsky.dev/weather",
+                          params={"lat": lat, "lon": lon, "date": today.isoformat(),
+                                  "last_date": today.isoformat(), "tz": "Europe/Berlin",
+                                  "units": "dwd"}, timeout=15).json()
+        hours = fc.get("weather", [])
+        temps = [h["temperature"] for h in hours if h.get("temperature") is not None]
+        precip = sum(h.get("precipitation") or 0 for h in hours)
+        wind = max((h.get("wind_speed_10") or 0) for h in hours)
+        forecast = {"max_temperature": max(temps) if temps else None,
+                    "min_temperature": min(temps) if temps else None,
+                    "precipitation_sum": round(precip, 1), "max_wind_speed": wind,
+                    "hourly": [{"time": h.get("timestamp"), "temperature": h.get("temperature"),
+                                "condition": h.get("condition"), "precipitation": h.get("precipitation")}
+                               for h in hours]}
+        warnings = []
+        try:
+            d = 0.15
+            bbox = f"{float(lon)-d},{float(lat)-d},{float(lon)+d},{float(lat)+d}"
+            r = requests.get("https://maps.dwd.de/geoserver/dwd/ows",
+                             params={"service": "WFS", "version": "2.0.0", "request": "GetFeature",
+                                     "typeName": "dwd:Warnungen_Gemeinden",
+                                     "outputFormat": "application/json", "bbox": bbox},
+                             headers=HEADERS, timeout=15)
+            r.raise_for_status()
+            for f in r.json().get("features", []):
+                p = f.get("properties", {})
+                warnings.append({"event": p.get("EVENT") or p.get("event"),
+                                 "severity": p.get("SEVERITY") or p.get("severity"),
+                                 "headline": p.get("HEADLINE") or p.get("headline"),
+                                 "description": p.get("DESCRIPTION") or p.get("description"),
+                                 "effective": p.get("EFFECTIVE") or p.get("effective"),
+                                 "expires": p.get("EXPIRES") or p.get("expires")})
+        except Exception as e:
+            warnings = [{"error": f"DWD-Warnungen nicht verfügbar: {e}"}]
         return jsonify({"location": get_setting("weather_location"),
-                        "temperature": w.get("temperature"), "condition": w.get("condition"),
-                        "wind_speed": w.get("wind_speed_10"), "humidity": w.get("relative_humidity"),
-                        "source": "Deutscher Wetterdienst (via Bright Sky)"})
+                        "current": {"temperature": cur.get("temperature"), "condition": cur.get("condition"),
+                                    "wind_speed": cur.get("wind_speed_10"),
+                                    "humidity": cur.get("relative_humidity"),
+                                    "precipitation": cur.get("precipitation"),
+                                    "timestamp": cur.get("timestamp")},
+                        "forecast": forecast, "warnings": warnings,
+                        "source": "Deutscher Wetterdienst (via Bright Sky und DWD GeoServer)"})
     except Exception as e:
         return jsonify({"error": str(e)}), 502
 
@@ -196,6 +233,15 @@ def ysym(symbol, exchange):
     return symbol + EXCHANGES.get(exchange, "")
 
 
+def history_7d(ticker):
+    hist = ticker.history(period="8d")
+    if hist.empty:
+        return [], None
+    closes = [(idx.strftime("%Y-%m-%d"), float(row["Close"])) for idx, row in hist.iterrows()]
+    trend = ((closes[-1][1] / closes[0][1]) - 1) * 100 if len(closes) > 1 and closes[0][1] else None
+    return closes, trend
+
+
 @app.get("/api/stock")
 def api_stock():
     wid = request.args.get("id")
@@ -205,10 +251,12 @@ def api_stock():
         return jsonify({"error": "Widget nicht gefunden"}), 404
     symbol, ex = w["symbol"], w.get("exchange", "Tradegate")
     try:
-        fi = yf.Ticker(ysym(symbol, ex)).fast_info
+        t = yf.Ticker(ysym(symbol, ex))
+        fi = t.fast_info
+        hist, trend = history_7d(t)
         return jsonify({"id": wid, "symbol": symbol, "name": w.get("name") or symbol, "exchange": ex,
                         "price": fi["last_price"], "previous_close": fi["previous_close"],
-                        "currency": fi["currency"]})
+                        "currency": fi["currency"], "trend_7d": trend, "history": hist})
     except Exception as e:
         return jsonify({"error": f"Kurs nicht verfügbar: {e}"}), 502
 
@@ -217,6 +265,7 @@ def api_stock():
 def api_portfolio():
     holdings = get_json_setting("holdings", [])
     res, tv, tc = [], 0.0, 0.0
+    daily = {}
     for h in holdings:
         try:
             t = yf.Ticker(ysym(h["symbol"], h.get("exchange", "Tradegate")))
@@ -230,15 +279,22 @@ def api_portfolio():
             qty = qty or 0
             cost = h.get("purchase_value") or (qty * hp if hp else 0)
             val = qty * cur
+            profit = val - cost
+            pct = (profit / cost * 100) if cost else None
             tv += val
             tc += cost
+            hist7, _ = history_7d(t)
+            for d, close in hist7:
+                daily[d] = daily.get(d, 0) + qty * close
             res.append({**h, "quantity": qty, "current_price": cur, "purchase_price": hp,
-                        "current_value": val, "cost": cost})
+                        "current_value": val, "cost": cost, "profit": profit, "profit_percent": pct,
+                        "history": hist7})
         except Exception as e:
             res.append({**h, "error": str(e)})
-    p = tv - tc
-    return jsonify({"holdings": res, "total_value": tv, "total_cost": tc, "profit": p,
-                    "profit_percent": p / tc * 100 if tc else 0})
+    profit = tv - tc
+    history = [{"date": d, "value": v} for d, v in sorted(daily.items())][-7:]
+    return jsonify({"holdings": res, "total_value": tv, "total_cost": tc, "profit": profit,
+                    "profit_percent": profit / tc * 100 if tc else 0, "history": history})
 
 
 @app.get("/api/calendar")
