@@ -14,6 +14,7 @@ main{padding:1rem;display:grid;gap:1rem;grid-template-columns:repeat(12,1fr);gri
 .card.drop-after{box-shadow:4px 0 0 var(--acc)}
 .card h2{margin:0 0 .7rem;font-size:1rem;display:flex;justify-content:space-between;gap:.5rem;align-items:center}
 .handle{cursor:grab;color:#94a3b8;font-size:1.1rem;user-select:none}
+.mv{padding:.1rem .35rem;font-size:.7rem;background:#0f172a;color:var(--text);border:1px solid #334155}
 body.dragging{cursor:grabbing;user-select:none}
 button,input,select{font:inherit;padding:.5rem;border-radius:8px;border:1px solid #334155;background:#0f172a;color:var(--text);width:100%}
 button{background:var(--acc);border:0;color:#04263a;font-weight:600;cursor:pointer;width:auto}
@@ -90,12 +91,12 @@ label{display:block;font-size:.85rem}
 </div></section>
 
 <main id="grid">
-<section id="w-weather" class="card"><h2><span class=handle data-drag>⠿</span>Wetter</h2><div id="weather">Lade…</div></section>
-<section id="w-route" class="card"><h2><span class=handle data-drag>⠿</span>Fahrdauer</h2><div id="route">Lade…</div></section>
-<section id="w-stocks" class="card"><h2><span class=handle data-drag>⠿</span>Aktien</h2><div id="stocks">Lade…</div></section>
-<section id="w-portfolio" class="card"><h2><span class=handle data-drag>⠿</span>Depot</h2><div id="portfolio">Lade…</div></section>
-<section id="w-calendar" class="card"><h2><span class=handle data-drag>⠿</span>Heutige Termine</h2><div id="calendar">Lade…</div></section>
-<section id="w-waste" class="card"><h2><span class=handle data-drag>⠿</span>Müllabfuhr Dechsendorf</h2><div id="waste">Lade…</div></section>
+<section id="w-weather" class="card"><h2><span class=handle data-drag>⠿</span><button class=mv onclick="moveWidget('weather',-1)" title="nach links">◀</button><button class=mv onclick="moveWidget('weather',1)" title="nach rechts">▶</button>Wetter</h2><div id="weather">Lade…</div></section>
+<section id="w-route" class="card"><h2><span class=handle data-drag>⠿</span><button class=mv onclick="moveWidget('route',-1)" title="nach links">◀</button><button class=mv onclick="moveWidget('route',1)" title="nach rechts">▶</button>Fahrdauer</h2><div id="route">Lade…</div></section>
+<section id="w-stocks" class="card"><h2><span class=handle data-drag>⠿</span><button class=mv onclick="moveWidget('stocks',-1)" title="nach links">◀</button><button class=mv onclick="moveWidget('stocks',1)" title="nach rechts">▶</button>Aktien</h2><div id="stocks">Lade…</div></section>
+<section id="w-portfolio" class="card"><h2><span class=handle data-drag>⠿</span><button class=mv onclick="moveWidget('portfolio',-1)" title="nach links">◀</button><button class=mv onclick="moveWidget('portfolio',1)" title="nach rechts">▶</button>Depot</h2><div id="portfolio">Lade…</div></section>
+<section id="w-calendar" class="card"><h2><span class=handle data-drag>⠿</span><button class=mv onclick="moveWidget('calendar',-1)" title="nach links">◀</button><button class=mv onclick="moveWidget('calendar',1)" title="nach rechts">▶</button>Heutige Termine</h2><div id="calendar">Lade…</div></section>
+<section id="w-waste" class="card"><h2><span class=handle data-drag>⠿</span><button class=mv onclick="moveWidget('waste',-1)" title="nach links">◀</button><button class=mv onclick="moveWidget('waste',1)" title="nach rechts">▶</button>Müllabfuhr Dechsendorf</h2><div id="waste">Lade…</div></section>
 </main>
 
 <script>
@@ -233,26 +234,45 @@ const items=d.collections.length?'<ul>'+d.collections.map(c=>`<li><b>${esc(c.wee
 const dbg=d.debug?`<details><summary class=small>Diagnose</summary><pre class=small>${esc(JSON.stringify(d.debug,null,2))}</pre></details>`:'';
 $('waste').innerHTML=items+dbg}catch(e){$('waste').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 
-let dragCard=null;
+let dragCard=null,dragGhost=null,dropTarget=null,dropAfter=false;
 function currentOrder(){return [...document.querySelectorAll('#grid .card')].map(x=>x.id.replace('w-','')).join(',')}
 async function saveOrder(){const order=currentOrder();S.widget_order=order;
 try{await post('/api/settings',{widget_order:order})}catch(e){console.error(e)}}
-function startDrag(e,handle){dragCard=handle.closest('.card');if(!dragCard)return;
-dragCard.classList.add('dragging');document.body.classList.add('dragging');e.preventDefault()}
-function moveDrag(e){if(!dragCard)return;
-const cards=[...document.querySelectorAll('#grid .card')].filter(c=>c!==dragCard&&!c.classList.contains('hidden'));
-let target=null,after=false;
+function makeGhost(card){const r=card.getBoundingClientRect();
+dragGhost=document.createElement('div');
+dragGhost.className='card dragging';
+dragGhost.style.position='fixed';dragGhost.style.zIndex='9999';
+dragGhost.style.width=r.width+'px';dragGhost.style.pointerEvents='none';
+dragGhost.style.opacity='0.85';dragGhost.style.boxShadow='0 10px 30px #0008';
+dragGhost.innerHTML='<b>'+esc(card.querySelector('h2').textContent.replace('⠿','').trim())+'</b>';
+document.body.appendChild(dragGhost)}
+function moveGhost(e){if(!dragGhost)return;
+dragGhost.style.left=(e.clientX+8)+'px';dragGhost.style.top=(e.clientY+8)+'px'}
+function clearMarkers(){document.querySelectorAll('#grid .card').forEach(c=>c.classList.remove('drop-before','drop-after'))}
+function findDropTarget(e){const cards=[...document.querySelectorAll('#grid .card')]
+.filter(c=>c!==dragCard&&!c.classList.contains('hidden')&&c.id!=='settings');
+let best=null,bestDist=Infinity,after=false;
 for(const c of cards){const r=c.getBoundingClientRect();
-if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){
-target=c;after=e.clientX>r.left+r.width/2;break}}
-cards.forEach(c=>c.classList.remove('drop-before','drop-after'));
-if(target){target.classList.add(after?'drop-after':'drop-before');
-if(after&&target.nextSibling!==dragCard)$('grid').insertBefore(dragCard,target.nextSibling);
-else if(!after&&target.previousSibling!==dragCard)$('grid').insertBefore(dragCard,target)}}
-function endDrag(){if(!dragCard)return;dragCard.classList.remove('dragging');
-document.body.classList.remove('dragging');
-document.querySelectorAll('#grid .card').forEach(c=>c.classList.remove('drop-before','drop-after'));
-dragCard=null;saveOrder()}
+const cx=r.left+r.width/2,cy=r.top+r.height/2;
+const dist=Math.hypot(e.clientX-cx,e.clientY-cy);
+if(dist<bestDist){bestDist=dist;best=c;after=e.clientX>cx}}
+return {card:best,after}}
+function startDrag(e,handle){dragCard=handle.closest('.card');if(!dragCard)return;
+e.preventDefault();dragCard.classList.add('dragging');document.body.classList.add('dragging');
+makeGhost(dragCard);moveGhost(e)}
+function moveDrag(e){if(!dragCard)return;moveGhost(e);
+const t=findDropTarget(e);clearMarkers();
+if(t.card){dropTarget=t.card;dropAfter=t.after;
+t.card.classList.add(t.after?'drop-after':'drop-before')}else{dropTarget=null}}
+function endDrag(){if(!dragCard)return;
+if(dropTarget){if(dropAfter&&dropTarget.nextSibling!==dragCard)$('grid').insertBefore(dragCard,dropTarget.nextSibling);
+else if(!dropAfter&&dropTarget.previousSibling!==dragCard)$('grid').insertBefore(dragCard,dropTarget)}
+dragCard.classList.remove('dragging');document.body.classList.remove('dragging');
+clearMarkers();if(dragGhost)dragGhost.remove();dragGhost=null;dragCard=null;dropTarget=null;saveOrder()}
+function moveWidget(id,dir){const card=$('w-'+id);if(!card)return;
+if(dir<0&&card.previousSibling)card.parentNode.insertBefore(card,card.previousSibling);
+else if(dir>0&&card.nextSibling)card.parentNode.insertBefore(card.nextSibling,card);
+saveOrder()}
 document.querySelectorAll('#grid .card .handle').forEach(handle=>{
 handle.addEventListener('mousedown',e=>startDrag(e,handle))});
 document.addEventListener('mousemove',moveDrag);
