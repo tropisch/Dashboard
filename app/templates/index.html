@@ -10,6 +10,7 @@ h1{font-size:1.2rem;margin:0}h3{margin:.8rem 0 .4rem;font-size:.95rem}h4{margin:
 main{padding:1rem;display:grid;gap:1rem;grid-template-columns:repeat(12,1fr);grid-auto-rows:minmax(220px,auto);align-items:start}
 .card{background:var(--card);border-radius:14px;padding:1rem;grid-column:span 4;resize:both;overflow:auto;min-width:280px;min-height:220px;max-width:100%}
 .card.dragging{opacity:.55;outline:2px dashed var(--acc)}
+.card.drop-target{outline:2px solid var(--acc)}
 .card h2{margin:0 0 .7rem;font-size:1rem;display:flex;justify-content:space-between;gap:.5rem;align-items:center}
 .handle{cursor:grab;color:#94a3b8;font-size:1.1rem;user-select:none}
 button,input,select{font:inherit;padding:.5rem;border-radius:8px;border:1px solid #334155;background:#0f172a;color:var(--text);width:100%}
@@ -78,8 +79,8 @@ label{display:block;font-size:.85rem}
 
 <h3>Müllabfuhr Dechsendorf</h3>
 <label>Persönliche ICS-URL aus dem Erlanger Abfallkalender<input id="waste_ics_url" placeholder="webcal://… oder https://…"></label>
-<button onclick="saveWasteUrl()">Müll-ICS speichern</button>
-<span class=small>Im Erlanger Abfallkalender Straße und Tonnen wählen, dann den iCal-/Webcal-Export kopieren.</span>
+<button onclick="saveWasteUrl()">Müll-ICS speichern und prüfen</button>
+<span class=small>Die komplette URL mit allen Parametern einfügen. Das Widget zeigt alle Termine der nächsten 3 Tage.</span>
 
 <button onclick="saveWidgets()">Widget-Sichtbarkeit speichern</button>
 </div></section>
@@ -181,7 +182,7 @@ S.calendars.push({id:uid(),name:$('c_name').value,url:$('c_url').value});
 $('c_name').value='';$('c_url').value='';await saveLists();await calendar()}catch(e){alert(e.message)}}
 async function delCal(i){try{S.calendars.splice(i,1);await saveLists();await calendar()}catch(e){alert(e.message)}}
 
-async function saveWasteUrl(){try{await post('/api/settings',{waste_ics_url:$('waste_ics_url').value});await waste()}catch(e){alert(e.message)}}
+async function saveWasteUrl(){try{await post('/api/settings',{waste_ics_url:$('waste_ics_url').value});await waste();alert('Müll-ICS gespeichert.')}catch(e){alert(e.message)}}
 async function saveWidgets(){try{const w=[...document.querySelectorAll('#wtoggles input:checked')].map(x=>x.value).join(',');
 await post('/api/settings',{widgets:w,weather_location:$('weather_location').value,weather_lat:$('weather_lat').value,
 weather_lon:$('weather_lon').value,route_from:$('route_from').value,route_to:$('route_to').value});
@@ -211,16 +212,27 @@ $('portfolio').innerHTML=h+'</table>'}catch(e){$('portfolio').innerHTML='<span c
 async function calendar(){try{const d=await j('/api/calendar');
 $('calendar').innerHTML=d.events.length?'<ul>'+d.events.map(e=>`<li><b>${esc(e.time)}</b> ${esc(e.title)}<br><span class=small>${esc(e.calendar)} ${esc(e.location||'')}</span></li>`).join('')+'</ul>':'Heute keine Termine.'}catch(e){$('calendar').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function waste(){try{const d=await j('/api/waste');
-$('waste').innerHTML=d.collections.length?'<ul>'+d.collections.map(c=>`<li><b>${esc(c.weekday)}, ${esc(c.date)}</b><br>${esc(c.title)}</li>`).join('')+'</ul>':'In den nächsten 3 Tagen keine Abholung.'}catch(e){$('waste').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
+const items=d.collections.length?'<ul>'+d.collections.map(c=>`<li><b>${esc(c.weekday)}, ${esc(c.date)}</b><br>${esc(c.title)}</li>`).join('')+'</ul>':'In den nächsten 3 Tagen keine Termine im Kalender.';
+const dbg=d.debug?`<details><summary class=small>Diagnose</summary><pre class=small>${esc(JSON.stringify(d.debug,null,2))}</pre></details>`:'';
+$('waste').innerHTML=items+dbg}catch(e){$('waste').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 
 let dragCard=null;
+function currentOrder(){return [...document.querySelectorAll('#grid .card')].map(x=>x.id.replace('w-','')).join(',')}
+function saveOrder(){const order=currentOrder();S.widget_order=order;
+post('/api/settings',{widget_order:order}).catch(e=>console.error(e))}
 document.querySelectorAll('#grid .card').forEach(card=>{
-card.addEventListener('dragstart',e=>{dragCard=card;card.classList.add('dragging');e.dataTransfer.effectAllowed='move'});
-card.addEventListener('dragend',()=>{card.classList.remove('dragging');dragCard=null;
-post('/api/settings',{widget_order:[...document.querySelectorAll('#grid .card')].map(x=>x.id.replace('w-','')).join(',')}).catch(()=>{})});
-card.addEventListener('dragover',e=>{e.preventDefault();if(!dragCard||dragCard===card)return;
-const r=card.getBoundingClientRect();const after=(e.clientY-r.top)/(r.height)>.5;
-$('grid').insertBefore(dragCard,after?card.nextSibling:card)})});
+card.addEventListener('dragstart',e=>{dragCard=card;card.classList.add('dragging');
+e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',card.id)});
+card.addEventListener('dragend',()=>{card.classList.remove('dragging');dragCard=null;saveOrder()});
+card.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='move';
+if(!dragCard||dragCard===card)return;card.classList.add('drop-target');
+const r=card.getBoundingClientRect();const after=e.clientX>r.left+r.width/2;
+if(after&&card.nextSibling!==dragCard)$('grid').insertBefore(dragCard,card.nextSibling);
+else if(!after&&card.previousSibling!==dragCard)$('grid').insertBefore(dragCard,card)});
+card.addEventListener('dragleave',()=>card.classList.remove('drop-target'));
+card.addEventListener('drop',e=>{e.preventDefault();card.classList.remove('drop-target');saveOrder()})});
+$('grid').addEventListener('dragover',e=>e.preventDefault());
+$('grid').addEventListener('drop',e=>{e.preventDefault();saveOrder()});
 
 loadSettings().then(on=>{if(on.includes('weather'))weather();if(on.includes('route'))route();if(on.includes('stocks'))stocks();if(on.includes('portfolio'))portfolio();if(on.includes('calendar'))calendar();if(on.includes('waste'))waste()}).catch(e=>alert('Initialisierung fehlgeschlagen: '+e.message));
 </script></body></html>

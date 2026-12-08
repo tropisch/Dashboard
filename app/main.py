@@ -21,7 +21,7 @@ TOMTOM_API_KEY = os.environ.get("TOMTOM_API_KEY", "").strip()
 ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                          "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-           "Accept": "application/json"}
+           "Accept": "text/calendar, application/json, */*"}
 EXCHANGES = {"Tradegate": ".DE", "Xetra": ".DE", "Frankfurt": ".F",
              "NASDAQ": "", "NYSE": "", "LSE": ".L"}
 
@@ -344,32 +344,44 @@ def api_calendar():
 
 @app.get("/api/waste")
 def api_waste():
-    url = get_setting("waste_ics_url").strip()
-    if not url:
+    raw_url = get_setting("waste_ics_url").strip()
+    if not raw_url:
         return jsonify({"error": "Bitte in den Einstellungen die persönliche ICS-URL des Erlanger Abfallkalenders hinterlegen."}), 400
-    url = url.replace("webcal://", "https://")
-    if urlparse(url).scheme not in {"http", "https"}:
+    url = raw_url.replace("webcal://", "https://").replace("http://", "https://")
+    if urlparse(url).scheme != "https":
         return jsonify({"error": "Ungültige ICS-URL"}), 400
     today = date.today()
-    end = today + timedelta(days=2)
     out = []
+    debug = {"url_host": urlparse(url).netloc, "days_checked": []}
     try:
-        resp = requests.get(url, timeout=15)
+        resp = requests.get(url, headers=HEADERS, timeout=20, allow_redirects=True)
+        debug["http_status"] = resp.status_code
+        debug["content_type"] = resp.headers.get("Content-Type", "")
+        debug["bytes"] = len(resp.content or b"")
         resp.raise_for_status()
+        text = resp.content.decode(resp.encoding or "utf-8", errors="replace")
+        debug["is_ical"] = text.lstrip().upper().startswith("BEGIN:VCALENDAR")
         parsed = icalendar.Calendar.from_ical(resp.content)
-        for ev in recurring_ical_events.of(parsed).between(today, end + timedelta(days=1)):
-            dt = ev.get("DTSTART").dt
-            event_date = dt.date() if isinstance(dt, datetime) else dt
-            if today <= event_date <= end:
+        calendar = recurring_ical_events.of(parsed)
+        for offset in range(3):
+            day = today + timedelta(days=offset)
+            day_events = calendar.at(day)
+            debug["days_checked"].append({"date": day.isoformat(), "events": len(day_events)})
+            for ev in day_events:
+                dt = ev.get("DTSTART").dt
+                event_date = dt.date() if isinstance(dt, datetime) else dt
                 title = str(ev.get("SUMMARY", "Abfuhr"))
-                if not any(word in title.lower() for word in ("abfuhr", "leerung", "abhol", "müll", "tonne", "sack")):
-                    continue
                 out.append({"date": event_date.isoformat(),
                             "weekday": ["Montag", "Dienstag", "Mittwoch", "Donnerstag",
                                         "Freitag", "Samstag", "Sonntag"][event_date.weekday()],
-                            "title": title, "location": str(ev.get("LOCATION", "")) or None})
-        out.sort(key=lambda x: x["date"])
+                            "title": title,
+                            "location": str(ev.get("LOCATION", "")) or None})
+        out.sort(key=lambda x: (x["date"], x["title"]))
         return jsonify({"location": "Dechsendorf", "days": 3, "collections": out,
+                        "debug": debug,
                         "source": "Persönlicher Abfallkalender der Stadt Erlangen"})
+    except requests.HTTPError as e:
+        return jsonify({"error": f"ICS-Abruf fehlgeschlagen: HTTP {e.response.status_code}",
+                        "debug": {**debug, "response": e.response.text[:300]}}), 502
     except Exception as e:
-        return jsonify({"error": str(e)}), 502
+        return jsonify({"error": f"ICS konnte nicht verarbeitet werden: {e}", "debug": debug}), 502
