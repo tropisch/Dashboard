@@ -45,20 +45,10 @@ def init_db():
                     "waste_ics_url": WASTE_ICS}
         for k, v in defaults.items():
             con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
-        # Migration für bestehende Installationen
-        widgets = get_setting("widgets", "")
-        if "waste" not in widgets.split(","):
-            widgets = (widgets + ",waste").strip(",")
-            set_setting("widgets", widgets)
-        order = get_setting("widget_order", "")
-        if "waste" not in order.split(","):
-            order = (order + ",waste").strip(",")
-            set_setting("widget_order", order)
-        if not get_setting("waste_ics_url"):
-            set_setting("waste_ics_url", WASTE_ICS)
 
 
 init_db()
+migrate_db()
 
 
 def get_setting(key, default=""):
@@ -82,6 +72,18 @@ def get_json_setting(key, default):
 
 def set_json_setting(key, value):
     set_setting(key, json.dumps(value, ensure_ascii=False))
+
+def migrate_db():
+    widgets = get_setting("widgets", "")
+    if "waste" not in widgets.split(","):
+        widgets = (widgets + ",waste").strip(",")
+        set_setting("widgets", widgets)
+    order = get_setting("widget_order", "")
+    if "waste" not in order.split(","):
+        order = (order + ",waste").strip(",")
+        set_setting("widget_order", order)
+    if not get_setting("waste_ics_url"):
+        set_setting("waste_ics_url", WASTE_ICS)
 
 
 @app.get("/")
