@@ -134,8 +134,8 @@ ${zero&&zeroY>T&&zeroY<h-B?`<line x1="${L}" y1="${zeroY.toFixed(1)}" x2="${w-R}"
 <circle cx="${X(series.length-1).toFixed(1)}" cy="${Y(series[series.length-1].value).toFixed(1)}" r="3.5" fill="${color}"/>
 </svg></div>
 <div class=chart-label><span>${esc(series[0].date)}</span><span>${esc(series[series.length-1].date)}</span></div>`}
-function rangeButtons(current,onchange){return `<div class=range>${RANGES.map(([v,l])=>
-`<button class="${v==String(current)?'active':''}" onclick="${onchange}(${v})">${l}</button>`).join('')}</div>`}
+function rangeButtons(current,widgetId){return `<div class=range>${RANGES.map(([v,l])=>
+`<button class="${v==String(current)?'active':''}" data-stock-id="${widgetId}" data-days="${v}">${l}</button>`).join('')}</div>`}
 async function j(u,o){const r=await fetch(u,o);let d;try{d=await r.json()}catch(e){throw new Error('Ungültige Serverantwort')}if(!r.ok)throw new Error(d.error||r.statusText);return d}
 const post=(u,b)=>j(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 let S={widgets:'',widget_order:'',stock_widgets:[],holdings:[],calendars:[]};
@@ -169,7 +169,11 @@ S.stock_widgets.push({id:uid(),symbol:stockPick.symbol,name:stockPick.name,excha
 $('sw_query').value='';$('sw_res').value='';$('sw_res').classList.add('hidden');stockPick=null;
 await saveLists();await stocks()}catch(e){alert(e.message)}}
 async function delStock(id){try{S.stock_widgets=S.stock_widgets.filter(x=>x.id!==id);await saveLists();await stocks()}catch(e){alert(e.message)}}
-async function setStockRange(id,days){const w=S.stock_widgets.find(x=>x.id===id);if(!w)return;w.range=days;await post('/api/settings',{stock_widgets:S.stock_widgets});S=await j('/api/settings');renderStockWidgets();await stocks()}
+async function setStockRange(id,days){const w=S.stock_widgets.find(x=>x.id===id);if(!w)return;w.range=days;
+await post('/api/settings',{stock_widgets:S.stock_widgets});S=await j('/api/settings');renderStockWidgets();await stocks()}
+document.getElementById('stocks').addEventListener('click',async e=>{
+const btn=e.target.closest('button[data-stock-id]');if(!btn)return;
+await setStockRange(btn.dataset.stockId,parseInt(btn.dataset.days,10))});
 
 function renderHoldings(){$('holdings_list').innerHTML=S.holdings.map((h,i)=>
 `<div class=chip><span>${esc(h.name||h.symbol)}<br><span class=small>${esc(h.symbol)} · ${esc(h.purchase_date)}</span></span><button class=x onclick="delHolding(${i})">×</button></div>`).join('')||'<span class=small>Noch keine Depotpositionen.</span>'}
@@ -217,7 +221,7 @@ async function stocks(){try{const ws=S.stock_widgets;if(!ws.length){$('stocks').
 const vals=await Promise.all(ws.map(w=>j('/api/stock?id='+w.id+'&days='+(w.range||7)).catch(e=>({error:e.message,id:w.id}))));
 $('stocks').innerHTML=vals.map((d,i)=>{const w=S.stock_widgets[i];if(d.error)return `<div style="margin-bottom:.8rem"><b>${esc(d.id)}</b><br><span class=err>${esc(d.error)}</span></div>`;
 return `<div style="margin-bottom:1.2rem"><b>${esc(d.name)}</b><br><span class=small>${esc(d.symbol)} · ${esc(d.exchange)}</span><div class=big>${eur(d.price)}</div><span class="${cls(d.trend_7d)}">Trend im gewählten Zeitraum: ${pct(d.trend_7d)}</span>
-${rangeButtons(w.range||7,`setStockRange('${w.id}',`)}
+${rangeButtons(w.range||7,w.id)}
 ${lineChart(d.history,{title:`${d.name} — Kursverlauf`,unit:'EUR',fmt:eur})}</div>`}).join('')}catch(e){$('stocks').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function setPortfolioRange(days){portfolioRange=days;await portfolio()}
 async function portfolio(){try{const d=await j('/api/portfolio?days='+portfolioRange);

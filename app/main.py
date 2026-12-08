@@ -202,12 +202,12 @@ def api_weather():
             warnings = [{"error": f"DWD-Warnungen nicht verfügbar: {e}"}]
         cond = (cur.get("condition") or "").lower()
         icon = "🌤️"
-        if "sonne" in cond or "klar" in cond or "heiter" in cond: icon = "☀️"
-        elif "wolken" in cond or "bewölkt" in cond or "wolkig" in cond: icon = "☁️"
-        elif "regen" in cond or "schauer" in cond: icon = "🌧️"
-        elif "schnee" in cond or "schneefall" in cond: icon = "❄️"
-        elif "gewitter" in cond: icon = "⛈️"
-        elif "nebel" in cond or "dunst" in cond: icon = "🌫️"
+        if "snow" in cond or "sleet" in cond: icon = "❄️"
+        elif "thunder" in cond: icon = "⛈️"
+        elif "rain" in cond or "drizzle" in cond or "shower" in cond: icon = "🌧️"
+        elif "fog" in cond or "mist" in cond or "haze" in cond: icon = "🌫️"
+        elif "clear" in cond or "sunny" in cond or "sun" in cond: icon = "☀️"
+        elif "cloud" in cond or "overcast" in cond or "partly" in cond: icon = "☁️"
         return jsonify({"location": get_setting("weather_location"),
                         "icon": icon,
                         "current": {"temperature": cur.get("temperature"), "condition": cur.get("condition"),
@@ -247,7 +247,7 @@ def api_route():
         r.raise_for_status()
         s = r.json()["routes"][0]["summary"]
         free = s.get("noTrafficTravelTimeInSeconds")
-        return jsonify({"from": start, "to": end,
+        return jsonify({"from": start, "to": end, "text": get_setting("route_text", "Fahrt"),
                         "distance_km": round(s["lengthInMeters"] / 1000, 1),
                         "duration_min": round(s["travelTimeInSeconds"] / 60),
                         "free_flow_min": round(free / 60) if free else None,
