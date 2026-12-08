@@ -1,6 +1,6 @@
 # Personal Dashboard (Docker / Portainer)
 
-Widgets: Wetter (DWD), Fahrt mit Stau (TomTom), Aktien-Widgets, Depot, Kalender, Müllabfuhr Dechsendorf.
+Widgets: Wetter (DWD), Fahrt mit Stau (TomTom), Aktien-Widgets mit Zeitraum-Auswahl, Depot, Kalender, Müllabfuhr Dechsendorf.
 
 ## Portainer
 1. Repo auf GitHub pushen (Dockerfile + docker-compose.yml im Hauptverzeichnis).
@@ -9,8 +9,7 @@ Widgets: Wetter (DWD), Fahrt mit Stau (TomTom), Aktien-Widgets, Depot, Kalender,
 4. Deploy -> http://SERVER:8080
 5. Updates: "Pull and redeploy" mit "Re-build image".
 
-## Müllabfuhr
-Der Erlanger Abfallkalender ist bereits als Standard-ICS hinterlegt. Das Widget zeigt alle Termine der nächsten 3 Tage und bietet eine Diagnose bei Problemen.
-
-## Widgets
-Widgets werden per Maus am ⠿-Griff gezogen und beim Loslassen am nächstgelegenen Rasterplatz abgelegt. Die Reihenfolge wird gespeichert.
+## Bedienung
+- Aktien-Widgets: Zeitraum 7 Tage, 1 Monat, 3 Monate, 6 Monate oder 1 Jahr wählbar.
+- Depot: Zeitraum für den Wertverlauf wählbar; Gesamtgewinn seit erstem Kauf bleibt separat.
+- Widgets: Am ⠿-Griff mit der Maus ziehen und loslassen; Reihenfolge wird gespeichert.

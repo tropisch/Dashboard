@@ -26,6 +26,7 @@ EXCHANGES = {"Tradegate": ".DE", "Xetra": ".DE", "Frankfurt": ".F",
              "NASDAQ": "", "NYSE": "", "LSE": ".L"}
 WASTE_ICS = ("webcal://erlangen.mein-abfallkalender.online/ical.ics?sid=7879&cd=inline&ft=6&fu=webcal_other"
              "&fp=next_30&wids=150,153,152,151,149&uid=219387&pwid=34f0403ce7&cid=24")
+RANGES = {"7": 7, "30": 30, "90": 90, "180": 180, "365": 365}
 
 
 def db():
@@ -68,6 +69,7 @@ def get_json_setting(key, default):
 
 def set_json_setting(key, value):
     set_setting(key, json.dumps(value, ensure_ascii=False))
+
 
 def migrate_db():
     widgets = get_setting("widgets", "")
@@ -253,7 +255,8 @@ def ysym(symbol, exchange):
 
 
 def history_series(ticker, days=7):
-    hist = ticker.history(period=f"{days + 1}d")
+    period = "max" if days == 0 else f"{days + 1}d"
+    hist = ticker.history(period=period)
     if hist.empty:
         return []
     return [{"date": idx.strftime("%Y-%m-%d"), "value": float(row["Close"])}
@@ -269,6 +272,9 @@ def trend_percent(series):
 @app.get("/api/stock")
 def api_stock():
     wid = request.args.get("id")
+    days = int(request.args.get("days", "7"))
+    if days not in RANGES and days != 0:
+        days = 7
     widgets = get_json_setting("stock_widgets", [])
     w = next((x for x in widgets if x.get("id") == wid), None)
     if not w:
@@ -277,19 +283,23 @@ def api_stock():
     try:
         t = yf.Ticker(ysym(symbol, ex))
         fi = t.fast_info
-        hist = history_series(t, 7)
+        hist = history_series(t, days)
         return jsonify({"id": wid, "symbol": symbol, "name": w.get("name") or symbol, "exchange": ex,
                         "price": fi["last_price"], "previous_close": fi["previous_close"],
-                        "currency": "EUR", "trend_7d": trend_percent(hist), "history": hist})
+                        "currency": "EUR", "trend_7d": trend_percent(hist), "history": hist,
+                        "days": days})
     except Exception as e:
         return jsonify({"error": f"Kurs nicht verfügbar: {e}"}), 502
 
 
 @app.get("/api/portfolio")
 def api_portfolio():
+    days = int(request.args.get("days", "7"))
+    if days not in RANGES and days != 0:
+        days = 7
     holdings = get_json_setting("holdings", [])
     res, tv, tc = [], 0.0, 0.0
-    daily7 = {}
+    daily = {}
     profit_history = {}
     first_purchase = None
     for h in holdings:
@@ -313,7 +323,7 @@ def api_portfolio():
             tc += cost
             hist7 = history_series(t, 7)
             for x in hist7:
-                daily7[x["date"]] = daily7.get(x["date"], 0) + qty * x["value"]
+                daily[x["date"]] = daily.get(x["date"], 0) + qty * x["value"]
             full = t.history(start=first_purchase.isoformat(), period="max") if first_purchase else t.history(period="1mo")
             for idx, row in full.iterrows():
                 d = idx.strftime("%Y-%m-%d")
@@ -324,15 +334,16 @@ def api_portfolio():
         except Exception as e:
             res.append({**h, "error": str(e)})
     profit = tv - tc
-    history7 = [{"date": d, "value": v} for d, v in sorted(daily7.items())][-7:]
-    if first_purchase:
-        profit_series = [{"date": d, "value": v - tc} for d, v in sorted(profit_history.items())
-                         if d >= first_purchase.isoformat()]
+    if days == 0:
+        start_date = first_purchase or date.today()
     else:
-        profit_series = []
+        start_date = date.today() - timedelta(days=days)
+    history = [{"date": d, "value": v} for d, v in sorted(daily.items()) if d >= start_date.isoformat()]
+    profit_series = [{"date": d, "value": v - tc} for d, v in sorted(profit_history.items())
+                     if first_purchase and d >= max(start_date, first_purchase).isoformat()]
     return jsonify({"holdings": res, "total_value": tv, "total_cost": tc, "profit": profit,
                     "profit_percent": profit / tc * 100 if tc else 0,
-                    "history": history7, "profit_history": profit_series})
+                    "history": history, "profit_history": profit_series, "days": days})
 
 
 @app.get("/api/calendar")
