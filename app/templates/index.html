@@ -1,99 +1,97 @@
 <!doctype html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
+<html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mein Dashboard</title>
 <style>
-:root{--bg:#0f172a;--card:#1e293b;--text:#e2e8f0;--accent:#38bdf8}
+:root{--bg:#0f172a;--card:#1e293b;--text:#e2e8f0;--acc:#38bdf8}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
-header{padding:1rem;display:flex;justify-content:space-between;align-items:center;gap:1rem}
+header{padding:1rem;display:flex;justify-content:space-between;align-items:center}
 h1{font-size:1.2rem;margin:0}
 main{padding:1rem;display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
-.card{background:var(--card);border-radius:14px;padding:1rem;box-shadow:0 4px 18px #0004}
-.card h2{margin:0 0 .7rem;font-size:1rem;display:flex;justify-content:space-between;align-items:center}
-button,input,select{font:inherit;padding:.5rem;border-radius:8px;border:1px solid #334155;background:#0f172a;color:var(--text)}
-button{background:var(--accent);border:0;color:#04263a;font-weight:600;cursor:pointer}
-.small{font-size:.8rem;color:#94a3b8}
-.hidden{display:none}
-table{width:100%;border-collapse:collapse;font-size:.85rem}
-th,td{text-align:left;padding:.35rem;border-bottom:1px solid #334155}
-form{display:grid;gap:.5rem;margin-top:.7rem}
-.row{display:flex;gap:.5rem}.row>*{flex:1}
-</style>
-</head>
-<body>
+.card{background:var(--card);border-radius:14px;padding:1rem;margin:0 1rem}
+main .card{margin:0}
+.card h2{margin:0 0 .7rem;font-size:1rem}
+button,input,select{font:inherit;padding:.5rem;border-radius:8px;border:1px solid #334155;background:#0f172a;color:var(--text);width:100%}
+button{background:var(--acc);border:0;color:#04263a;font-weight:600;cursor:pointer;width:auto}
+input[type=checkbox]{width:auto}
+.small{font-size:.8rem;color:#94a3b8}.hidden{display:none}
+table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:.5rem}
+th,td{text-align:left;padding:.3rem;border-bottom:1px solid #334155}
+form,.grid{display:grid;gap:.5rem;margin-top:.7rem}
+.row{display:flex;gap:.5rem}.big{font-size:1.8rem;font-weight:700}
+.x{background:#ef4444;color:#fff;padding:.1rem .4rem}
+label{display:block;font-size:.85rem}
+</style></head><body>
 <header><h1>Mein Dashboard</h1><button onclick="toggleSettings()">Einstellungen</button></header>
 
-<section id="settings" class="card hidden">
-  <h2>Einstellungen</h2>
-  <label>Widgets
-    <div class="row">
-      <label><input type="checkbox" class="widget-toggle" value="weather"> Wetter</label>
-      <label><input type="checkbox" class="widget-toggle" value="route"> Fahrt</label>
-      <label><input type="checkbox" class="widget-toggle" value="stocks"> Aktien</label>
-      <label><input type="checkbox" class="widget-toggle" value="portfolio"> Depot</label>
-      <label><input type="checkbox" class="widget-toggle" value="calendar"> Kalender</label>
-    </div>
-  </label>
-  <label>Wetterort <input id="weather_location"></label>
-  <div class="row"><label>Breite <input id="weather_lat"></label><label>Länge <input id="weather_lon"></label></div>
-  <label>Startort <input id="route_from"></label>
-  <label>Zielort <input id="route_to"></label>
-  <div class="row"><label>Aktien-Symbol <input id="stock_symbol"></label>
-  <label>Börse <select id="stock_exchange">
-    <option>Tradegate</option><option>Xetra</option><option>Frankfurt</option><option>NASDAQ</option><option>NYSE</option><option>LSE</option>
-  </select></label></div>
-  <button onclick="saveSettings()">Speichern</button>
-</section>
+<section id="settings" class="card hidden"><h2>Einstellungen</h2><div class="grid">
+<div class="row" id="wtoggles">
+<label><input type="checkbox" value="weather"> Wetter</label>
+<label><input type="checkbox" value="route"> Fahrt</label>
+<label><input type="checkbox" value="stocks"> Aktie</label>
+<label><input type="checkbox" value="portfolio"> Depot</label>
+<label><input type="checkbox" value="calendar"> Kalender</label></div>
+<label>Wetterort suchen<div class="row"><input id="geo_q" placeholder="z. B. Hamburg"><button onclick="geo()">Suchen</button></div></label>
+<select id="geo_res" onchange="pickGeo()" class="hidden"></select>
+<div class="row"><label>Ort<input id="weather_location"></label><label>Lat<input id="weather_lat"></label><label>Lon<input id="weather_lon"></label></div>
+<div class="row"><label>Fahrt von<input id="route_from"></label><label>Fahrt nach<input id="route_to"></label></div>
+<div class="row"><label>Aktiensymbol<input id="stock_symbol"></label>
+<label>Börse<select id="stock_exchange"><option>Tradegate</option><option>Xetra</option><option>Frankfurt</option><option>NASDAQ</option><option>NYSE</option><option>LSE</option></select></label></div>
+<button onclick="saveSettings()">Speichern</button></div></section>
 
 <main>
-<section id="widget-weather" class="card"><h2>Wetter <span class="small">DWD / Bright Sky</span></h2><div id="weather">Lade…</div></section>
-<section id="widget-route" class="card"><h2>Fahrdauer</h2><div id="route">Lade…</div></section>
-<section id="widget-stocks" class="card"><h2>Aktienkurs</h2><div id="stock">Lade…</div></section>
-<section id="widget-portfolio" class="card">
-  <h2>Depot</h2><div id="portfolio">Lade…</div>
-  <form onsubmit="addHolding(event)">
-    <div class="row"><input id="h_symbol" placeholder="Symbol, z. B. SAP" required><input id="h_name" placeholder="Name"></div>
-    <div class="row"><select id="h_type"><option value="stock">Aktie</option><option value="etf">ETF</option><option value="fund">Fonds</option></select>
-    <select id="h_exchange"><option>Tradegate</option><option>Xetra</option><option>Frankfurt</option><option>NASDAQ</option><option>NYSE</option><option>LSE</option></select></div>
-    <input id="h_date" type="date" required>
-    <div class="row"><input id="h_quantity" type="number" step="any" placeholder="Anzahl"><input id="h_value" type="number" step="any" placeholder="oder Kaufwert"></div>
-    <button>Hinzufügen</button>
-  </form>
-</section>
-<section id="widget-calendar" class="card">
-  <h2>Heutige Termine</h2><div id="calendar">Lade…</div>
-  <form onsubmit="addCalendar(event)">
-    <input id="cal_name" placeholder="Kalendername" required>
-    <input id="cal_url" placeholder="ICS-URL (https://…)" required>
-    <button>Kalender hinzufügen</button>
-  </form>
-</section>
+<section id="w-weather" class="card"><h2>Wetter</h2><div id="weather">Lade…</div></section>
+<section id="w-route" class="card"><h2>Fahrdauer</h2><div id="route">Lade…</div></section>
+<section id="w-stocks" class="card"><h2>Aktienkurs</h2><div id="stock">Lade…</div></section>
+<section id="w-portfolio" class="card"><h2>Depot</h2><div id="portfolio">Lade…</div>
+<form onsubmit="addHolding(event)">
+<div class="row"><input id="h_symbol" placeholder="Symbol (z. B. SAP)" required><input id="h_name" placeholder="Name"></div>
+<div class="row"><select id="h_type"><option value="stock">Aktie</option><option value="etf">ETF</option><option value="fund">Fonds</option></select>
+<select id="h_ex"><option>Tradegate</option><option>Xetra</option><option>Frankfurt</option><option>NASDAQ</option><option>NYSE</option><option>LSE</option></select></div>
+<input id="h_date" type="date" required>
+<div class="row"><input id="h_qty" type="number" step="any" placeholder="Anzahl"><input id="h_val" type="number" step="any" placeholder="oder Kaufwert"></div>
+<button>Hinzufügen</button></form></section>
+<section id="w-calendar" class="card"><h2>Heutige Termine</h2><div id="calendar">Lade…</div>
+<form onsubmit="addCal(event)"><input id="c_name" placeholder="Kalendername" required>
+<input id="c_url" placeholder="ICS-URL" required><button>Kalender abonnieren</button></form>
+<div id="cals" class="small"></div></section>
 </main>
-
 <script>
-const $=id=>document.getElementById(id);
-async function j(url,options){const r=await fetch(url,options);const d=await r.json();if(!r.ok)throw new Error(d.error||r.statusText);return d}
-async function loadSettings(){const s=await j('/api/settings');for(const[k,v]of Object.entries(s)){const el=$(k);if(el)el.value=v}
-document.querySelectorAll('.widget-toggle').forEach(c=>c.checked=s.widgets.includes(c.value));
-['weather','route','stocks','portfolio','calendar'].forEach(w=>{$('widget-'+w).classList.toggle('hidden',!s.widgets.includes(w))})}
-async function saveSettings(){const widgets=[...document.querySelectorAll('.widget-toggle:checked')].map(x=>x.value);
-await j('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({widgets,weather_location:$('weather_location').value,weather_lat:$('weather_lat').value,weather_lon:$('weather_lon').value,route_from:$('route_from').value,route_to:$('route_to').value,stock_symbol:$('stock_symbol').value,stock_exchange:$('stock_exchange').value})});location.reload()}
+const $=i=>document.getElementById(i);
+const WID=['weather','route','stocks','portfolio','calendar'];
+const eur=n=>(n==null?'-':Number(n).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2}));
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function j(u,o){const r=await fetch(u,o);const d=await r.json();if(!r.ok)throw new Error(d.error||r.statusText);return d}
+const post=(u,b)=>j(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+async function loadSettings(){const s=await j('/api/settings');
+for(const[k,v]of Object.entries(s)){const e=$(k);if(e)e.value=v}
+const on=s.widgets.split(',');
+document.querySelectorAll('#wtoggles input').forEach(c=>c.checked=on.includes(c.value));
+WID.forEach(w=>$('w-'+w).classList.toggle('hidden',!on.includes(w)));return on}
 function toggleSettings(){$('settings').classList.toggle('hidden')}
-async function loadWeather(){try{const d=await j('/api/weather');$('weather').innerHTML=`<b>${d.location}</b><br>${d.temperature} °C<br>${d.condition}<br>Wind: ${d.wind_speed} km/h<br><span class=small>${d.source}</span>`}catch(e){$('weather').textContent=e.message}}
-async function loadRoute(){try{const d=await j('/api/route');$('route').innerHTML=`<b>${d.from} → ${d.to}</b><br>${d.duration_min} Min.<br>${d.distance_km} km<br><span class=small>${d.traffic_note}</span>`}catch(e){$('route').textContent=e.message}}
-async function loadStock(){try{const d=await j('/api/stock');$('stock').innerHTML=`<b>${d.symbol}</b> (${d.exchange})<br>${d.price} ${d.currency}<br><span class=small>Vortag: ${d.previous_close??'-'}</span>`}catch(e){$('stock').textContent=e.message}}
-async function loadPortfolio(){try{const d=await j('/api/portfolio');let html=`<b>Gesamtwert:</b> ${d.total_value.toFixed(2)}<br><b>Kaufwert:</b> ${d.total_cost.toFixed(2)}<br><b>Gewinn/Verlust:</b> ${d.profit.toFixed(2)} (${d.profit_percent.toFixed(2)} %)<table><tr><th>Symbol</th><th>Anzahl</th><th>Kurs</th><th>Wert</th></tr>`;
-d.holdings.forEach(h=>{html+=`<tr><td>${h.symbol}</td><td>${h.quantity??'-'}</td><td>${h.current_price??'-'}</td><td>${h.current_value?.toFixed(2)??'-'}</td></tr>`});
-$('portfolio').innerHTML=html+'</table>'}catch(e){$('portfolio').textContent=e.message}}
-async function addHolding(e){e.preventDefault();const body={symbol:$('h_symbol').value,name:$('h_name').value,asset_type:$('h_type').value,exchange:$('h_exchange').value,purchase_date:$('h_date').value,quantity:parseFloat($('h_quantity').value)||null,purchase_value:parseFloat($('h_value').value)||null};
-await j('/api/portfolio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});e.target.reset();loadPortfolio()}
-async function loadCalendar(){try{const d=await j('/api/calendar');let html=d.events.length?'<ul>':'Heute keine Termine.';
-d.events.forEach(e=>{if(e.error)html+=`<li><b>${e.calendar}</b>: Fehler</li>`;else html+=`<li><b>${e.title}</b><br><span class=small>${e.start?.slice(11,16)??''} ${e.location??''} · ${e.calendar}</span></li>`});
-$('calendar').innerHTML=html+(d.events.length?'</ul>':'')}catch(e){$('calendar').textContent=e.message}}
-async function addCalendar(e){e.preventDefault();await j('/api/calendar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('cal_name').value,url:$('cal_url').value})});e.target.reset();loadCalendar()}
-loadSettings();loadWeather();loadRoute();loadStock();loadPortfolio();loadCalendar();
-</script>
-</body>
-</html>
+async function saveSettings(){const w=[...document.querySelectorAll('#wtoggles input:checked')].map(x=>x.value).join(',');
+const b={widgets:w};['weather_location','weather_lat','weather_lon','route_from','route_to','stock_symbol','stock_exchange'].forEach(k=>b[k]=$(k).value);
+await post('/api/settings',b);location.reload()}
+let G=[];
+async function geo(){G=await j('/api/geocode?q='+encodeURIComponent($('geo_q').value));
+$('geo_res').innerHTML=G.map((g,i)=>`<option value="${i}">${esc(g.name)}, ${esc(g.admin1||'')} ${esc(g.country||'')}</option>`).join('');
+$('geo_res').classList.remove('hidden');pickGeo()}
+function pickGeo(){const g=G[$('geo_res').value];if(!g)return;$('weather_location').value=g.name;$('weather_lat').value=g.latitude;$('weather_lon').value=g.longitude}
+async function weather(){try{const d=await j('/api/weather');$('weather').innerHTML=`<b>${esc(d.location)}</b><div class=big>${d.temperature??'-'} °C</div>${esc(d.condition)}<br>Wind ${d.wind_speed??'-'} km/h · Feuchte ${d.humidity??'-'} %<br><span class=small>${esc(d.source)}</span>`}catch(e){$('weather').textContent=e.message}}
+async function route(){try{const d=await j('/api/route');const t=d.traffic_min!=null?`<div class=big>${d.traffic_min} Min.</div>Mit Verkehr (Verzögerung ${d.incidents} Min.)<br><span class=small>Ohne Verkehr: ${d.duration_min} Min.</span>`:`<div class=big>${d.duration_min} Min.</div><span class=small>Ohne Live-Verkehr (TOMTOM_API_KEY setzen)</span>`;
+$('route').innerHTML=`<b>${esc(d.from)} → ${esc(d.to)}</b><br>${d.distance_km} km${t}`}catch(e){$('route').textContent=e.message}}
+async function stock(){try{const d=await j('/api/stock');const ch=d.previous_close?((d.price/d.previous_close-1)*100):null;
+$('stock').innerHTML=`<b>${esc(d.symbol)}</b> (${esc(d.exchange)})<div class=big>${eur(d.price)} ${esc(d.currency)}</div>${ch==null?'':'Tagesänderung: '+ch.toFixed(2)+' %'}`}catch(e){$('stock').textContent=e.message}}
+async function portfolio(){try{const d=await j('/api/portfolio');
+let h=`<div class=big>${eur(d.total_value)}</div>Kaufwert ${eur(d.total_cost)} · G/V ${eur(d.profit)} (${d.profit_percent.toFixed(2)} %)<table><tr><th>Symbol</th><th>Kauf</th><th>Anz.</th><th>Kurs Kauf</th><th>Kurs jetzt</th><th>Wert</th><th></th></tr>`;
+d.holdings.forEach(x=>h+=`<tr><td>${esc(x.symbol)}</td><td>${esc(x.purchase_date)}</td><td>${x.quantity?x.quantity.toFixed(3):'-'}</td><td>${eur(x.purchase_price)}</td><td>${eur(x.current_price)}</td><td>${x.error?'Fehler':eur(x.current_value)}</td><td><button class=x onclick="delH(${x.id})">×</button></td></tr>`);
+$('portfolio').innerHTML=h+'</table>'}catch(e){$('portfolio').textContent=e.message}}
+async function addHolding(e){e.preventDefault();try{await post('/api/portfolio',{symbol:$('h_symbol').value,name:$('h_name').value,asset_type:$('h_type').value,exchange:$('h_ex').value,purchase_date:$('h_date').value,quantity:parseFloat($('h_qty').value)||null,purchase_value:parseFloat($('h_val').value)||null});e.target.reset();portfolio()}catch(x){alert(x.message)}}
+async function delH(i){await j('/api/portfolio/'+i,{method:'DELETE'});portfolio()}
+async function calendar(){try{const d=await j('/api/calendar');
+$('calendar').innerHTML=d.events.length?'<ul>'+d.events.map(e=>`<li><b>${esc(e.time)}</b> ${esc(e.title)}<br><span class=small>${esc(e.calendar)} ${esc(e.location||'')}</span></li>`).join('')+'</ul>':'Heute keine Termine.';
+$('cals').innerHTML=d.calendars.map(c=>`${esc(c.name)} <button class=x onclick="delC(${c.id})">×</button>`).join(' · ')}catch(e){$('calendar').textContent=e.message}}
+async function addCal(e){e.preventDefault();try{await post('/api/calendar',{name:$('c_name').value,url:$('c_url').value});e.target.reset();calendar()}catch(x){alert(x.message)}}
+async function delC(i){await j('/api/calendar/'+i,{method:'DELETE'});calendar()}
+loadSettings().then(on=>{if(on.includes('weather'))weather();if(on.includes('route'))route();if(on.includes('stocks'))stock();if(on.includes('portfolio'))portfolio();if(on.includes('calendar'))calendar()});
+</script></body></html>

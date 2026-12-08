@@ -1,5 +1,6 @@
-flask==3.0.3
-gunicorn==22.0.0
-requests==2.32.3
-yfinance==0.2.40
-ics==0.42.0
+flask>=3.0,<4
+gunicorn>=22
+requests>=2.32
+yfinance>=0.2.40
+icalendar>=5.0.12
+recurring-ical-events>=3.0
