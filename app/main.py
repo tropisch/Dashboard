@@ -47,10 +47,6 @@ def init_db():
             con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
 
 
-init_db()
-migrate_db()
-
-
 def get_setting(key, default=""):
     with db() as con:
         r = con.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
@@ -84,6 +80,10 @@ def migrate_db():
         set_setting("widget_order", order)
     if not get_setting("waste_ics_url"):
         set_setting("waste_ics_url", WASTE_ICS)
+
+
+init_db()
+migrate_db()
 
 
 @app.get("/")
