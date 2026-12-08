@@ -1,5 +1,8 @@
+import json
 import os
+import re
 import sqlite3
+import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlparse
@@ -12,12 +15,12 @@ from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret")
-
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/app/data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "dashboard.db"
 TOMTOM_API_KEY = os.environ.get("TOMTOM_API_KEY", "").strip()
-
+ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; PersonalDashboard/1.0)"}
 EXCHANGES = {"Tradegate": ".DE", "Xetra": ".DE", "Frankfurt": ".F",
              "NASDAQ": "", "NYSE": "", "LSE": ".L"}
 
@@ -32,18 +35,12 @@ def init_db():
     with db() as con:
         con.executescript("""
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
-        CREATE TABLE IF NOT EXISTS holdings (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, name TEXT,
-            asset_type TEXT DEFAULT 'stock', exchange TEXT DEFAULT 'Tradegate',
-            purchase_date TEXT NOT NULL, quantity REAL, purchase_value REAL);
-        CREATE TABLE IF NOT EXISTS calendars (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, url TEXT NOT NULL);
         """)
         defaults = {
             "widgets": "weather,route,stocks,portfolio,calendar",
             "weather_location": "Berlin", "weather_lat": "52.52", "weather_lon": "13.405",
             "route_from": "Berlin", "route_to": "Potsdam",
-            "stock_symbol": "SAP", "stock_exchange": "Tradegate"}
+            "stock_widgets": "[]", "holdings": "[]", "calendars": "[]"}
         for k, v in defaults.items():
             con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
 
@@ -63,6 +60,17 @@ def set_setting(key, value):
                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
 
+def get_json_setting(key, default):
+    try:
+        return json.loads(get_setting(key, json.dumps(default)))
+    except Exception:
+        return default
+
+
+def set_json_setting(key, value):
+    set_setting(key, json.dumps(value, ensure_ascii=False))
+
+
 @app.get("/")
 def index():
     return render_template("index.html")
@@ -70,29 +78,49 @@ def index():
 
 @app.get("/api/settings")
 def api_settings():
-    with db() as con:
-        rows = con.execute("SELECT key,value FROM settings").fetchall()
-    return jsonify({r["key"]: r["value"] for r in rows})
+    return jsonify({
+        "widgets": get_setting("widgets"),
+        "weather_location": get_setting("weather_location"),
+        "weather_lat": get_setting("weather_lat"),
+        "weather_lon": get_setting("weather_lon"),
+        "route_from": get_setting("route_from"),
+        "route_to": get_setting("route_to"),
+        "stock_widgets": get_json_setting("stock_widgets", []),
+        "holdings": get_json_setting("holdings", []),
+        "calendars": get_json_setting("calendars", [])})
 
 
 @app.post("/api/settings")
 def api_save_settings():
-    data = request.get_json(force=True)
-    allowed = {"widgets", "weather_location", "weather_lat", "weather_lon",
-               "route_from", "route_to", "stock_symbol", "stock_exchange"}
-    for k, v in data.items():
-        if k in allowed:
+    d = request.get_json(force=True)
+    simple = {"widgets", "weather_location", "weather_lat", "weather_lon", "route_from", "route_to"}
+    for k, v in d.items():
+        if k in simple:
             set_setting(k, ",".join(v) if isinstance(v, list) else str(v))
+        elif k in {"stock_widgets", "holdings", "calendars"} and isinstance(v, list):
+            set_json_setting(k, v)
     return jsonify({"ok": True})
 
 
-@app.get("/api/geocode")
-def api_geocode():
-    q = request.args.get("q", "")
+@app.get("/api/resolve")
+def api_resolve():
+    q = (request.args.get("q") or "").strip().upper()
+    if not q:
+        return jsonify([])
     try:
-        r = requests.get("https://geocoding-api.open-meteo.com/v1/search",
-                         params={"name": q, "count": 5, "language": "de"}, timeout=10)
-        return jsonify(r.json().get("results", []))
+        r = requests.get("https://query2.finance.yahoo.com/v1/finance/search",
+                         params={"q": q, "quotesCount": 10, "newsCount": 0, "lang": "de", "region": "DE"},
+                         headers=HEADERS, timeout=10)
+        r.raise_for_status()
+        out = []
+        for x in r.json().get("quotes", []):
+            sym = x.get("symbol")
+            if not sym:
+                continue
+            out.append({"symbol": sym, "name": x.get("shortname") or x.get("longname") or sym,
+                        "exchange": x.get("exchDisp") or x.get("exchange") or "",
+                        "type": x.get("quoteType") or "", "isin": q if ISIN_RE.match(q) else None})
+        return jsonify(out)
     except Exception as e:
         return jsonify({"error": str(e)}), 502
 
@@ -115,8 +143,8 @@ def api_weather():
 
 def tomtom_geocode(q):
     r = requests.get(f"https://api.tomtom.com/search/2/geocode/{quote(q)}.json",
-                     params={"key": TOMTOM_API_KEY, "limit": 1, "countrySet": "DE,AT,CH,NL,FR,PL,CZ,DK,BE,LU,IT"},
-                     timeout=10)
+                     params={"key": TOMTOM_API_KEY, "limit": 1,
+                             "countrySet": "DE,AT,CH,NL,FR,PL,CZ,DK,BE,LU,IT"}, timeout=10)
     r.raise_for_status()
     res = r.json().get("results", [])
     if not res:
@@ -139,13 +167,12 @@ def api_route():
         r.raise_for_status()
         s = r.json()["routes"][0]["summary"]
         free = s.get("noTrafficTravelTimeInSeconds")
-        return jsonify({
-            "from": start, "to": end,
-            "distance_km": round(s["lengthInMeters"] / 1000, 1),
-            "duration_min": round(s["travelTimeInSeconds"] / 60),
-            "free_flow_min": round(free / 60) if free else None,
-            "delay_min": round(s.get("trafficDelayInSeconds", 0) / 60),
-            "arrival": s.get("arrivalTime")})
+        return jsonify({"from": start, "to": end,
+                        "distance_km": round(s["lengthInMeters"] / 1000, 1),
+                        "duration_min": round(s["travelTimeInSeconds"] / 60),
+                        "free_flow_min": round(free / 60) if free else None,
+                        "delay_min": round(s.get("trafficDelayInSeconds", 0) / 60),
+                        "arrival": s.get("arrivalTime")})
     except requests.HTTPError as e:
         return jsonify({"error": f"TomTom-Fehler {e.response.status_code}: {e.response.text[:200]}"}), 502
     except Exception as e:
@@ -160,32 +187,37 @@ def ysym(symbol, exchange):
 
 @app.get("/api/stock")
 def api_stock():
-    symbol, ex = get_setting("stock_symbol"), get_setting("stock_exchange")
+    wid = request.args.get("id")
+    widgets = get_json_setting("stock_widgets", [])
+    w = next((x for x in widgets if x["id"] == wid), None)
+    if not w:
+        return jsonify({"error": "Widget nicht gefunden"}), 404
+    symbol, ex = w["symbol"], w.get("exchange", "Tradegate")
     try:
         fi = yf.Ticker(ysym(symbol, ex)).fast_info
-        return jsonify({"symbol": symbol, "exchange": ex, "price": fi["last_price"],
-                        "previous_close": fi["previous_close"], "currency": fi["currency"]})
+        return jsonify({"id": wid, "symbol": symbol, "name": w.get("name") or symbol, "exchange": ex,
+                        "price": fi["last_price"], "previous_close": fi["previous_close"],
+                        "currency": fi["currency"]})
     except Exception as e:
         return jsonify({"error": f"Kurs nicht verfügbar: {e}"}), 502
 
 
 @app.get("/api/portfolio")
 def api_portfolio():
-    with db() as con:
-        rows = [dict(r) for r in con.execute("SELECT * FROM holdings ORDER BY purchase_date")]
+    holdings = get_json_setting("holdings", [])
     res, tv, tc = [], 0.0, 0.0
-    for h in rows:
+    for h in holdings:
         try:
-            t = yf.Ticker(ysym(h["symbol"], h["exchange"]))
+            t = yf.Ticker(ysym(h["symbol"], h.get("exchange", "Tradegate")))
             cur = float(t.fast_info["last_price"])
             d0 = datetime.strptime(h["purchase_date"], "%Y-%m-%d").date()
             hist = t.history(start=d0.isoformat(), end=(d0 + timedelta(days=7)).isoformat())
             hp = float(hist["Close"].iloc[0]) if not hist.empty else None
-            qty = h["quantity"]
-            if not qty and h["purchase_value"] and hp:
+            qty = h.get("quantity")
+            if not qty and h.get("purchase_value") and hp:
                 qty = h["purchase_value"] / hp
             qty = qty or 0
-            cost = h["purchase_value"] or (qty * hp if hp else 0)
+            cost = h.get("purchase_value") or (qty * hp if hp else 0)
             val = qty * cur
             tv += val
             tc += cost
@@ -198,36 +230,11 @@ def api_portfolio():
                     "profit_percent": p / tc * 100 if tc else 0})
 
 
-@app.post("/api/portfolio")
-def api_add_holding():
-    d = request.get_json(force=True)
-    if not d.get("symbol") or not d.get("purchase_date"):
-        return jsonify({"error": "symbol und purchase_date erforderlich"}), 400
-    if not d.get("quantity") and not d.get("purchase_value"):
-        return jsonify({"error": "Anzahl oder Kaufwert erforderlich"}), 400
-    with db() as con:
-        con.execute("INSERT INTO holdings(symbol,name,asset_type,exchange,purchase_date,quantity,purchase_value)"
-                    " VALUES(?,?,?,?,?,?,?)",
-                    (d["symbol"].strip(), d.get("name"), d.get("asset_type", "stock"),
-                     d.get("exchange", "Tradegate"), d["purchase_date"],
-                     d.get("quantity"), d.get("purchase_value")))
-    return jsonify({"ok": True})
-
-
-@app.delete("/api/portfolio/<int:i>")
-def api_del_holding(i):
-    with db() as con:
-        con.execute("DELETE FROM holdings WHERE id=?", (i,))
-    return jsonify({"ok": True})
-
-
 @app.get("/api/calendar")
 def api_calendar():
     today = date.today()
     events = []
-    with db() as con:
-        cals = [dict(r) for r in con.execute("SELECT * FROM calendars")]
-    for cal in cals:
+    for cal in get_json_setting("calendars", []):
         try:
             resp = requests.get(cal["url"], timeout=15)
             resp.raise_for_status()
@@ -242,22 +249,4 @@ def api_calendar():
         except Exception as e:
             events.append({"calendar": cal["name"], "title": "Fehler: " + str(e), "time": "", "sort": "99"})
     events.sort(key=lambda e: e["sort"])
-    return jsonify({"date": today.isoformat(), "events": events, "calendars": cals})
-
-
-@app.post("/api/calendar")
-def api_add_cal():
-    d = request.get_json(force=True)
-    url = (d.get("url") or "").replace("webcal://", "https://")
-    if not d.get("name") or urlparse(url).scheme not in {"http", "https"}:
-        return jsonify({"error": "Name und http(s)/webcal-URL erforderlich"}), 400
-    with db() as con:
-        con.execute("INSERT INTO calendars(name,url) VALUES(?,?)", (d["name"], url))
-    return jsonify({"ok": True})
-
-
-@app.delete("/api/calendar/<int:i>")
-def api_del_cal(i):
-    with db() as con:
-        con.execute("DELETE FROM calendars WHERE id=?", (i,))
-    return jsonify({"ok": True})
+    return jsonify({"date": today.isoformat(), "events": events, "calendars": get_json_setting("calendars", [])})
