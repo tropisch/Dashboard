@@ -42,6 +42,7 @@ def init_db():
                     "widget_order": "weather,route,stocks,portfolio,calendar,waste",
                     "weather_location": "Berlin", "weather_lat": "52.52", "weather_lon": "13.405",
                     "route_from": "Berlin", "route_to": "Potsdam",
+                    "route_text": "Fahrt zur Arbeit",
                     "stock_widgets": "[]", "holdings": "[]", "calendars": "[]",
                     "waste_ics_url": WASTE_ICS}
         for k, v in defaults.items():
@@ -100,6 +101,7 @@ def api_settings():
                     "weather_location": get_setting("weather_location"),
                     "weather_lat": get_setting("weather_lat"), "weather_lon": get_setting("weather_lon"),
                     "route_from": get_setting("route_from"), "route_to": get_setting("route_to"),
+                    "route_text": get_setting("route_text"),
                     "stock_widgets": get_json_setting("stock_widgets", []),
                     "holdings": get_json_setting("holdings", []),
                     "calendars": get_json_setting("calendars", []),
@@ -110,7 +112,7 @@ def api_settings():
 def api_save_settings():
     d = request.get_json(force=True)
     simple = {"widgets", "widget_order", "weather_location", "weather_lat", "weather_lon",
-              "route_from", "route_to", "waste_ics_url"}
+              "route_from", "route_to", "route_text", "waste_ics_url"}
     for k, v in d.items():
         if k in simple:
             set_setting(k, ",".join(v) if isinstance(v, list) else str(v))
@@ -198,7 +200,16 @@ def api_weather():
                                  "expires": p.get("EXPIRES") or p.get("expires")})
         except Exception as e:
             warnings = [{"error": f"DWD-Warnungen nicht verfügbar: {e}"}]
+        cond = (cur.get("condition") or "").lower()
+        icon = "🌤️"
+        if "sonne" in cond or "klar" in cond or "heiter" in cond: icon = "☀️"
+        elif "wolken" in cond or "bewölkt" in cond or "wolkig" in cond: icon = "☁️"
+        elif "regen" in cond or "schauer" in cond: icon = "🌧️"
+        elif "schnee" in cond or "schneefall" in cond: icon = "❄️"
+        elif "gewitter" in cond: icon = "⛈️"
+        elif "nebel" in cond or "dunst" in cond: icon = "🌫️"
         return jsonify({"location": get_setting("weather_location"),
+                        "icon": icon,
                         "current": {"temperature": cur.get("temperature"), "condition": cur.get("condition"),
                                     "wind_speed": cur.get("wind_speed_10"),
                                     "humidity": cur.get("relative_humidity"),
@@ -255,7 +266,8 @@ def ysym(symbol, exchange):
 
 
 def history_series(ticker, days=7):
-    period = "max" if days == 0 else f"{days + 1}d"
+    period_map = {7: "8d", 30: "1mo", 90: "3mo", 180: "6mo", 365: "1y", 0: "max"}
+    period = period_map.get(days, "8d")
     hist = ticker.history(period=period)
     if hist.empty:
         return []
@@ -355,12 +367,22 @@ def api_calendar():
             resp = requests.get(cal["url"], timeout=15)
             resp.raise_for_status()
             parsed = icalendar.Calendar.from_ical(resp.content)
+            now = datetime.now().astimezone()
             for ev in recurring_ical_events.of(parsed).at(today):
                 s = ev.get("DTSTART").dt
                 allday = not isinstance(s, datetime)
+                if allday:
+                    remaining = None
+                    start_iso = None
+                else:
+                    start = s if s.tzinfo else s.replace(tzinfo=now.tzinfo)
+                    delta = start - now
+                    remaining = max(0, int(delta.total_seconds() // 60))
+                    start_iso = start.isoformat()
                 events.append({"calendar": cal["name"], "title": str(ev.get("SUMMARY", "(ohne Titel)")),
                                "time": "ganztägig" if allday else s.strftime("%H:%M"),
                                "sort": "00:00" if allday else s.strftime("%H:%M"),
+                               "all_day": allday, "start": start_iso, "remaining_minutes": remaining,
                                "location": str(ev.get("LOCATION", "")) or None})
         except Exception as e:
             events.append({"calendar": cal["name"], "title": "Fehler: " + str(e), "time": "", "sort": "99"})

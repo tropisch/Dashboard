@@ -56,6 +56,7 @@ label{display:block;font-size:.85rem}
 
 <h3>Fahrt</h3>
 <div class="row"><label>Von<input id="route_from"></label><label>Nach<input id="route_to"></label></div>
+<label>Anzeigetext im Fahrt-Widget<input id="route_text" placeholder="z. B. Fahrt zur Arbeit"></label>
 
 <h3>Aktien-Widgets</h3>
 <div id="stock_widget_list"></div>
@@ -141,7 +142,7 @@ let S={widgets:'',widget_order:'',stock_widgets:[],holdings:[],calendars:[]};
 let stockResults=[],holdingResults=[],stockPick=null,holdingPick=null,stockRange=7,portfolioRange=7;
 
 async function loadSettings(){S=await j('/api/settings');
-for(const k of ['weather_location','weather_lat','weather_lon','route_from','route_to','waste_ics_url']){if($(k))$(k).value=S[k]||''}
+for(const k of ['weather_location','weather_lat','weather_lon','route_from','route_to','route_text','waste_ics_url']){if($(k))$(k).value=S[k]||''}
 const on=(S.widgets||'').split(',');
 document.querySelectorAll('#wtoggles input').forEach(c=>c.checked=on.includes(c.value));
 WID.forEach(w=>$('w-'+w).classList.toggle('hidden',!on.includes(w)));
@@ -168,7 +169,7 @@ S.stock_widgets.push({id:uid(),symbol:stockPick.symbol,name:stockPick.name,excha
 $('sw_query').value='';$('sw_res').value='';$('sw_res').classList.add('hidden');stockPick=null;
 await saveLists();await stocks()}catch(e){alert(e.message)}}
 async function delStock(id){try{S.stock_widgets=S.stock_widgets.filter(x=>x.id!==id);await saveLists();await stocks()}catch(e){alert(e.message)}}
-async function setStockRange(id,days){const w=S.stock_widgets.find(x=>x.id===id);if(w){w.range=days;await saveLists();await stocks()}}
+async function setStockRange(id,days){const w=S.stock_widgets.find(x=>x.id===id);if(!w)return;w.range=days;await post('/api/settings',{stock_widgets:S.stock_widgets});S=await j('/api/settings');renderStockWidgets();await stocks()}
 
 function renderHoldings(){$('holdings_list').innerHTML=S.holdings.map((h,i)=>
 `<div class=chip><span>${esc(h.name||h.symbol)}<br><span class=small>${esc(h.symbol)} · ${esc(h.purchase_date)}</span></span><button class=x onclick="delHolding(${i})">×</button></div>`).join('')||'<span class=small>Noch keine Depotpositionen.</span>'}
@@ -199,19 +200,19 @@ async function delCal(i){try{S.calendars.splice(i,1);await saveLists();await cal
 async function saveWasteUrl(){try{await post('/api/settings',{waste_ics_url:$('waste_ics_url').value});await waste();alert('Müll-ICS gespeichert.')}catch(e){alert(e.message)}}
 async function saveWidgets(){try{const w=[...document.querySelectorAll('#wtoggles input:checked')].map(x=>x.value).join(',');
 await post('/api/settings',{widgets:w,weather_location:$('weather_location').value,weather_lat:$('weather_lat').value,
-weather_lon:$('weather_lon').value,route_from:$('route_from').value,route_to:$('route_to').value});
+weather_lon:$('weather_lon').value,route_from:$('route_from').value,route_to:$('route_to').value,route_text:$('route_text').value});
 location.reload()}catch(e){alert(e.message)}}
 function toggleSettings(){$('settings').classList.toggle('hidden')}
 
 async function weather(){try{const d=await j('/api/weather');const c=d.current,f=d.forecast;
 let warn=d.warnings.filter(w=>!w.error).map(w=>`<div class=alert><b>${esc(w.event||'Warnung')}</b> (${esc(w.severity||'')})<br>${esc(w.headline||'')}<br><span class=small>${esc((w.description||'').slice(0,240))}</span></div>`).join('');
 if(d.warnings.some(w=>w.error))warn+=`<div class=small>${esc(d.warnings.find(w=>w.error).error)}</div>`;
-$('weather').innerHTML=`<b>${esc(d.location)}</b><div class=big>${c.temperature??'-'} °C</div>${esc(c.condition)}<br>Wind ${c.wind_speed??'-'} km/h · Feuchte ${c.humidity??'-'} %<br>
+$('weather').innerHTML=`<b>${esc(d.location)}</b><div style='font-size:3rem'>${esc(d.icon||'🌤️')}</div><div class=big>${c.temperature??'-'} °C</div>${esc(c.condition)}<br>Wind ${c.wind_speed??'-'} km/h · Feuchte ${c.humidity??'-'} %<br>
 <h4>Heute</h4>Höchstwert ${f.max_temperature??'-'} °C · Tiefstwert ${f.min_temperature??'-'} °C<br>Niederschlag ${f.precipitation_sum??'-'} mm · max. Wind ${f.max_wind_speed??'-'} km/h
 <h4>Warnmeldungen</h4>${warn||'<span class=small>Keine Warnmeldungen im Umkreis gefunden.</span>'}
 <br><span class=small>${esc(d.source)}</span>`}catch(e){$('weather').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function route(){try{const d=await j('/api/route');const cls=d.delay_min>=10?'warn':'ok';
-$('route').innerHTML=`<b>${esc(d.from)} → ${esc(d.to)}</b><div class=big>${d.duration_min} Min.</div>${d.distance_km} km<br><span class="${cls}">Stauverzögerung: ${d.delay_min} Min.</span><br><span class=small>Ohne Verkehr: ${d.free_flow_min??'-'} Min. · Quelle: TomTom</span>`}catch(e){$('route').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
+$('route').innerHTML=`<b>${esc(d.text||'Fahrt')}</b><div class=big>${d.duration_min} Min.</div><br><span class="${cls}">Stauverzögerung: ${d.delay_min} Min.</span><br><span class=small>Ohne Verkehr: ${d.free_flow_min??'-'} Min. · Quelle: TomTom</span>`}catch(e){$('route').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function stocks(){try{const ws=S.stock_widgets;if(!ws.length){$('stocks').textContent='Keine Aktien-Widgets konfiguriert.';return}
 const vals=await Promise.all(ws.map(w=>j('/api/stock?id='+w.id+'&days='+(w.range||7)).catch(e=>({error:e.message,id:w.id}))));
 $('stocks').innerHTML=vals.map((d,i)=>{const w=S.stock_widgets[i];if(d.error)return `<div style="margin-bottom:.8rem"><b>${esc(d.id)}</b><br><span class=err>${esc(d.error)}</span></div>`;
@@ -228,7 +229,7 @@ ${lineChart(d.history,{title:'Depotwert',unit:'EUR',fmt:eur})}
 d.holdings.forEach(x=>h+=`<tr><td>${esc(x.name||x.symbol)}<br><span class=small>${esc(x.symbol)}</span></td><td>${eur(x.current_value)}</td><td>${eur(x.cost)}</td><td class="${cls(x.profit)}">${eur(x.profit)}</td><td class="${cls(x.profit_percent)}">${pct(x.profit_percent)}</td></tr>`);
 $('portfolio').innerHTML=h+'</table>'}catch(e){$('portfolio').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function calendar(){try{const d=await j('/api/calendar');
-$('calendar').innerHTML=d.events.length?'<ul>'+d.events.map(e=>`<li><b>${esc(e.time)}</b> ${esc(e.title)}<br><span class=small>${esc(e.calendar)} ${esc(e.location||'')}</span></li>`).join('')+'</ul>':'Heute keine Termine.'}catch(e){$('calendar').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
+$('calendar').innerHTML=d.events.length?'<ul>'+d.events.map(e=>{const rem=e.remaining_minutes;const remTxt=rem==null?'':` · in ${Math.floor(rem/60)} h ${rem%60} min`;return `<li><b>${esc(e.time)}</b> ${esc(e.title)}${remTxt}<br><span class=small>${esc(e.calendar)} ${esc(e.location||'')}</span></li>`}).join('')+'</ul>':'Heute keine Termine.'}catch(e){$('calendar').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function waste(){try{const d=await j('/api/waste');
 const items=d.collections.length?'<ul>'+d.collections.map(c=>`<li><b>${esc(c.weekday)}, ${esc(c.date)}</b><br>${esc(c.title)}</li>`).join('')+'</ul>':'In den nächsten 3 Tagen keine Termine im Kalender.';
 const dbg=d.debug?`<details><summary class=small>Diagnose</summary><pre class=small>${esc(JSON.stringify(d.debug,null,2))}</pre></details>`:'';
