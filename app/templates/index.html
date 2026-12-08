@@ -7,10 +7,11 @@
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
 header{padding:1rem;display:flex;justify-content:space-between;align-items:center}
 h1{font-size:1.2rem;margin:0}h3{margin:.8rem 0 .4rem;font-size:.95rem}h4{margin:.6rem 0 .3rem;font-size:.9rem}
-main{padding:1rem;display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start}
-.card{background:var(--card);border-radius:14px;padding:1rem;margin:0 1rem}
-main .card{margin:0;resize:both;overflow:auto;min-width:320px;min-height:220px;max-width:100%}
-.card h2{margin:0 0 .7rem;font-size:1rem}
+main{padding:1rem;display:grid;gap:1rem;grid-template-columns:repeat(12,1fr);grid-auto-rows:minmax(220px,auto);align-items:start}
+.card{background:var(--card);border-radius:14px;padding:1rem;grid-column:span 4;resize:both;overflow:auto;min-width:280px;min-height:220px;max-width:100%}
+.card.dragging{opacity:.55;outline:2px dashed var(--acc)}
+.card h2{margin:0 0 .7rem;font-size:1rem;display:flex;justify-content:space-between;gap:.5rem;align-items:center}
+.handle{cursor:grab;color:#94a3b8;font-size:1.1rem;user-select:none}
 button,input,select{font:inherit;padding:.5rem;border-radius:8px;border:1px solid #334155;background:#0f172a;color:var(--text);width:100%}
 button{background:var(--acc);border:0;color:#04263a;font-weight:600;cursor:pointer;width:auto}
 input[type=checkbox]{width:auto}
@@ -24,19 +25,22 @@ form,.grid{display:grid;gap:.5rem;margin-top:.7rem}
 label{display:block;font-size:.85rem}
 .chip{display:flex;gap:.5rem;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;padding:.4rem .6rem;border-radius:10px;font-size:.85rem;margin-bottom:.35rem}
 .alert{border-left:4px solid #f59e0b;background:#7c2d1233;padding:.5rem;border-radius:6px;margin:.4rem 0}
-.chart{width:100%;height:130px;margin:.4rem 0}
+.chart{width:100%;height:150px;margin:.4rem 0}
 .chart svg{width:100%;height:100%;display:block}
+.chart-label{display:flex;justify-content:space-between;font-size:.7rem;color:#94a3b8}
+.chart-title{font-size:.85rem;font-weight:600;margin-top:.3rem}
 </style></head><body>
 <header><h1>Mein Dashboard</h1><button onclick="toggleSettings()">Einstellungen</button></header>
 
-<section id="settings" class="card hidden"><h2>Einstellungen</h2><div class="grid">
+<section id="settings" class="card hidden" style="grid-column:span 12"><h2>Einstellungen</h2><div class="grid">
 <h3>Widgets</h3>
 <div class="row" id="wtoggles">
 <label><input type="checkbox" value="weather"> Wetter</label>
 <label><input type="checkbox" value="route"> Fahrt</label>
 <label><input type="checkbox" value="stocks"> Aktien</label>
 <label><input type="checkbox" value="portfolio"> Depot</label>
-<label><input type="checkbox" value="calendar"> Kalender</label></div>
+<label><input type="checkbox" value="calendar"> Kalender</label>
+<label><input type="checkbox" value="waste"> Müllabfuhr</label></div>
 
 <h3>Wetter</h3>
 <label>Ort suchen<div class="row"><input id="geo_q" placeholder="z. B. Hamburg"><button onclick="geo()">Suchen</button></div></label>
@@ -72,28 +76,35 @@ label{display:block;font-size:.85rem}
 <div class="row"><input id="c_name" placeholder="Kalendername"><input id="c_url" placeholder="ICS- oder webcal-URL"></div>
 <button onclick="addCal()">Kalender abonnieren</button>
 
+<h3>Müllabfuhr Dechsendorf</h3>
+<label>Persönliche ICS-URL aus dem Erlanger Abfallkalender<input id="waste_ics_url" placeholder="webcal://… oder https://…"></label>
+<button onclick="saveWasteUrl()">Müll-ICS speichern</button>
+<span class=small>Im Erlanger Abfallkalender Straße und Tonnen wählen, dann den iCal-/Webcal-Export kopieren.</span>
+
 <button onclick="saveWidgets()">Widget-Sichtbarkeit speichern</button>
 </div></section>
 
 <main id="grid">
-<section id="w-weather" class="card"><h2>Wetter</h2><div id="weather">Lade…</div></section>
-<section id="w-route" class="card"><h2>Fahrdauer</h2><div id="route">Lade…</div></section>
-<section id="w-stocks" class="card"><h2>Aktien</h2><div id="stocks">Lade…</div></section>
-<section id="w-portfolio" class="card"><h2>Depot</h2><div id="portfolio">Lade…</div></section>
-<section id="w-calendar" class="card"><h2>Heutige Termine</h2><div id="calendar">Lade…</div></section>
+<section id="w-weather" class="card" draggable="true"><h2><span class=handle>⠿</span>Wetter</h2><div id="weather">Lade…</div></section>
+<section id="w-route" class="card" draggable="true"><h2><span class=handle>⠿</span>Fahrdauer</h2><div id="route">Lade…</div></section>
+<section id="w-stocks" class="card" draggable="true"><h2><span class=handle>⠿</span>Aktien</h2><div id="stocks">Lade…</div></section>
+<section id="w-portfolio" class="card" draggable="true"><h2><span class=handle>⠿</span>Depot</h2><div id="portfolio">Lade…</div></section>
+<section id="w-calendar" class="card" draggable="true"><h2><span class=handle>⠿</span>Heutige Termine</h2><div id="calendar">Lade…</div></section>
+<section id="w-waste" class="card" draggable="true"><h2><span class=handle>⠿</span>Müllabfuhr Dechsendorf</h2><div id="waste">Lade…</div></section>
 </main>
 
 <script>
 const $=i=>document.getElementById(i);
-const WID=['weather','route','stocks','portfolio','calendar'];
+const WID=['weather','route','stocks','portfolio','calendar','waste'];
 const eur=n=>n==null?'-':Number(n).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const pct=n=>(n==null?'-':(n>=0?'+':'')+n.toFixed(2)+' %');
 const cls=n=>n==null?'':(n>=0?'up':'down');
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function uid(){return 'id-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)}
-function lineChart(series,color='#38bdf8',zero=false){
+function lineChart(series,opt={}){
+const title=opt.title||'',unit=opt.unit||'',color=opt.color||'#38bdf8',zero=!!opt.zero;
 if(!series||series.length<2)return '<div class=small>Nicht genügend Daten für einen Verlauf.</div>';
-const w=600,h=130,p=8;const vals=series.map(x=>x.value);
+const w=600,h=150,p=28;const vals=series.map(x=>x.value);
 let mn=Math.min(...vals),mx=Math.max(...vals);
 if(zero){mn=Math.min(mn,0);mx=Math.max(mx,0)}
 if(mn===mx){mn-=1;mx+=1}
@@ -101,22 +112,30 @@ const X=i=>p+(i/(series.length-1))*(w-2*p);
 const Y=v=>h-p-((v-mn)/(mx-mn))*(h-2*p);
 const pts=series.map((x,i)=>`${X(i).toFixed(1)},${Y(x.value).toFixed(1)}`).join(' ');
 const zeroY=Y(0);
-return `<div class=chart><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+return `${title?`<div class=chart-title>${esc(title)}</div>`:''}
+<div class=chart><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+<text x="${p}" y="14" fill="#94a3b8" font-size="11">${esc(unit)} max: ${esc(opt.fmt?opt.fmt(mx):mx.toFixed(2))}</text>
+<text x="${p}" y="${h-4}" fill="#94a3b8" font-size="11">${esc(unit)} min: ${esc(opt.fmt?opt.fmt(mn):mn.toFixed(2))}</text>
 ${zero&&zeroY>p&&zeroY<h-p?`<line x1="${p}" y1="${zeroY.toFixed(1)}" x2="${w-p}" y2="${zeroY.toFixed(1)}" stroke="#475569" stroke-dasharray="4 4"/>`:''}
 <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>
 <circle cx="${X(series.length-1).toFixed(1)}" cy="${Y(series[series.length-1].value).toFixed(1)}" r="3.5" fill="${color}"/>
-</svg></div><div class=small>${esc(series[0].date)} bis ${esc(series[series.length-1].date)}</div>`}
+</svg></div>
+<div class=chart-label><span>${esc(series[0].date)}</span><span>${esc(series[series.length-1].date)}</span></div>`}
 async function j(u,o){const r=await fetch(u,o);let d;try{d=await r.json()}catch(e){throw new Error('Ungültige Serverantwort')}if(!r.ok)throw new Error(d.error||r.statusText);return d}
 const post=(u,b)=>j(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
-let S={widgets:'',stock_widgets:[],holdings:[],calendars:[]};
+let S={widgets:'',widget_order:'',stock_widgets:[],holdings:[],calendars:[]};
 let stockResults=[],holdingResults=[],stockPick=null,holdingPick=null;
 
 async function loadSettings(){S=await j('/api/settings');
-for(const k of ['weather_location','weather_lat','weather_lon','route_from','route_to']){if($(k))$(k).value=S[k]||''}
+for(const k of ['weather_location','weather_lat','weather_lon','route_from','route_to','waste_ics_url']){if($(k))$(k).value=S[k]||''}
 const on=(S.widgets||'').split(',');
 document.querySelectorAll('#wtoggles input').forEach(c=>c.checked=on.includes(c.value));
 WID.forEach(w=>$('w-'+w).classList.toggle('hidden',!on.includes(w)));
-renderStockWidgets();renderHoldings();renderCals();return on}
+applyOrder();renderStockWidgets();renderHoldings();renderCals();return on}
+
+function applyOrder(){const order=(S.widget_order||'').split(',').filter(x=>WID.includes(x));
+WID.filter(w=>!order.includes(w)).forEach(w=>order.push(w));
+order.forEach(w=>{const el=$('w-'+w);if(el)$('grid').appendChild(el)})}
 
 async function saveLists(){await post('/api/settings',{stock_widgets:S.stock_widgets,holdings:S.holdings,calendars:S.calendars});
 S=await j('/api/settings');renderStockWidgets();renderHoldings();renderCals()}
@@ -162,6 +181,7 @@ S.calendars.push({id:uid(),name:$('c_name').value,url:$('c_url').value});
 $('c_name').value='';$('c_url').value='';await saveLists();await calendar()}catch(e){alert(e.message)}}
 async function delCal(i){try{S.calendars.splice(i,1);await saveLists();await calendar()}catch(e){alert(e.message)}}
 
+async function saveWasteUrl(){try{await post('/api/settings',{waste_ics_url:$('waste_ics_url').value});await waste()}catch(e){alert(e.message)}}
 async function saveWidgets(){try{const w=[...document.querySelectorAll('#wtoggles input:checked')].map(x=>x.value).join(',');
 await post('/api/settings',{widgets:w,weather_location:$('weather_location').value,weather_lat:$('weather_lat').value,
 weather_lon:$('weather_lon').value,route_from:$('route_from').value,route_to:$('route_to').value});
@@ -180,16 +200,27 @@ $('route').innerHTML=`<b>${esc(d.from)} → ${esc(d.to)}</b><div class=big>${d.d
 async function stocks(){try{const ws=S.stock_widgets;if(!ws.length){$('stocks').textContent='Keine Aktien-Widgets konfiguriert.';return}
 const vals=await Promise.all(ws.map(w=>j('/api/stock?id='+w.id).catch(e=>({error:e.message,id:w.id}))));
 $('stocks').innerHTML=vals.map(d=>d.error?`<div style="margin-bottom:.8rem"><b>${esc(d.id)}</b><br><span class=err>${esc(d.error)}</span></div>`:
-`<div style="margin-bottom:1rem"><b>${esc(d.name)}</b><br><span class=small>${esc(d.symbol)} · ${esc(d.exchange)}</span><div class=big>${eur(d.price)}</div><span class="${cls(d.trend_7d)}">7-Tage-Trend: ${pct(d.trend_7d)}</span>${lineChart(d.history)}</div>`).join('')}catch(e){$('stocks').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
+`<div style="margin-bottom:1rem"><b>${esc(d.name)}</b><br><span class=small>${esc(d.symbol)} · ${esc(d.exchange)}</span><div class=big>${eur(d.price)}</div><span class="${cls(d.trend_7d)}">7-Tage-Trend: ${pct(d.trend_7d)}</span>${lineChart(d.history,{title:`${d.name} — Kursverlauf (EUR)`,unit:'EUR',fmt:eur})}</div>`).join('')}catch(e){$('stocks').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function portfolio(){try{const d=await j('/api/portfolio');
 let h=`<div class=big>${eur(d.total_value)}</div>Kaufwert ${eur(d.total_cost)}<br>Gesamtgewinn: <span class="${cls(d.profit)}">${eur(d.profit)}</span> (<span class="${cls(d.profit_percent)}">${pct(d.profit_percent)}</span>)
-<h4>7-Tage-Verlauf</h4>${lineChart(d.history)}
-<h4>Gesamtgewinn seit erstem Kauf</h4>${lineChart(d.profit_history,'#4ade80',true)}
+<h4>7-Tage-Verlauf</h4>${lineChart(d.history,{title:'Depotwert (EUR)',unit:'EUR',fmt:eur})}
+<h4>Gesamtgewinn seit erstem Kauf</h4>${lineChart(d.profit_history,{title:'Gewinn/Verlust (EUR)',unit:'EUR',color:'#4ade80',zero:true,fmt:eur})}
 <table><tr><th>Name</th><th>Wert</th><th>Kaufwert</th><th>Gewinn</th><th>seit Kauf</th></tr>`;
 d.holdings.forEach(x=>h+=`<tr><td>${esc(x.name||x.symbol)}<br><span class=small>${esc(x.symbol)}</span></td><td>${eur(x.current_value)}</td><td>${eur(x.cost)}</td><td class="${cls(x.profit)}">${eur(x.profit)}</td><td class="${cls(x.profit_percent)}">${pct(x.profit_percent)}</td></tr>`);
 $('portfolio').innerHTML=h+'</table>'}catch(e){$('portfolio').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 async function calendar(){try{const d=await j('/api/calendar');
 $('calendar').innerHTML=d.events.length?'<ul>'+d.events.map(e=>`<li><b>${esc(e.time)}</b> ${esc(e.title)}<br><span class=small>${esc(e.calendar)} ${esc(e.location||'')}</span></li>`).join('')+'</ul>':'Heute keine Termine.'}catch(e){$('calendar').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
+async function waste(){try{const d=await j('/api/waste');
+$('waste').innerHTML=d.collections.length?'<ul>'+d.collections.map(c=>`<li><b>${esc(c.weekday)}, ${esc(c.date)}</b><br>${esc(c.title)}</li>`).join('')+'</ul>':'In den nächsten 3 Tagen keine Abholung.'}catch(e){$('waste').innerHTML='<span class=err>'+esc(e.message)+'</span>'}}
 
-loadSettings().then(on=>{if(on.includes('weather'))weather();if(on.includes('route'))route();if(on.includes('stocks'))stocks();if(on.includes('portfolio'))portfolio();if(on.includes('calendar'))calendar()}).catch(e=>alert('Initialisierung fehlgeschlagen: '+e.message));
+let dragCard=null;
+document.querySelectorAll('#grid .card').forEach(card=>{
+card.addEventListener('dragstart',e=>{dragCard=card;card.classList.add('dragging');e.dataTransfer.effectAllowed='move'});
+card.addEventListener('dragend',()=>{card.classList.remove('dragging');dragCard=null;
+post('/api/settings',{widget_order:[...document.querySelectorAll('#grid .card')].map(x=>x.id.replace('w-','')).join(',')}).catch(()=>{})});
+card.addEventListener('dragover',e=>{e.preventDefault();if(!dragCard||dragCard===card)return;
+const r=card.getBoundingClientRect();const after=(e.clientY-r.top)/(r.height)>.5;
+$('grid').insertBefore(dragCard,after?card.nextSibling:card)})});
+
+loadSettings().then(on=>{if(on.includes('weather'))weather();if(on.includes('route'))route();if(on.includes('stocks'))stocks();if(on.includes('portfolio'))portfolio();if(on.includes('calendar'))calendar();if(on.includes('waste'))waste()}).catch(e=>alert('Initialisierung fehlgeschlagen: '+e.message));
 </script></body></html>

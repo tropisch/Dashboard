@@ -35,10 +35,12 @@ def db():
 def init_db():
     with db() as con:
         con.executescript("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
-        defaults = {"widgets": "weather,route,stocks,portfolio,calendar",
+        defaults = {"widgets": "weather,route,stocks,portfolio,calendar,waste",
+                    "widget_order": "weather,route,stocks,portfolio,calendar,waste",
                     "weather_location": "Berlin", "weather_lat": "52.52", "weather_lon": "13.405",
                     "route_from": "Berlin", "route_to": "Potsdam",
-                    "stock_widgets": "[]", "holdings": "[]", "calendars": "[]"}
+                    "stock_widgets": "[]", "holdings": "[]", "calendars": "[]",
+                    "waste_ics_url": ""}
         for k, v in defaults.items():
             con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
 
@@ -77,18 +79,21 @@ def index():
 @app.get("/api/settings")
 def api_settings():
     return jsonify({"widgets": get_setting("widgets"),
+                    "widget_order": get_setting("widget_order"),
                     "weather_location": get_setting("weather_location"),
                     "weather_lat": get_setting("weather_lat"), "weather_lon": get_setting("weather_lon"),
                     "route_from": get_setting("route_from"), "route_to": get_setting("route_to"),
                     "stock_widgets": get_json_setting("stock_widgets", []),
                     "holdings": get_json_setting("holdings", []),
-                    "calendars": get_json_setting("calendars", [])})
+                    "calendars": get_json_setting("calendars", []),
+                    "waste_ics_url": get_setting("waste_ics_url")})
 
 
 @app.post("/api/settings")
 def api_save_settings():
     d = request.get_json(force=True)
-    simple = {"widgets", "weather_location", "weather_lat", "weather_lon", "route_from", "route_to"}
+    simple = {"widgets", "widget_order", "weather_location", "weather_lat", "weather_lon",
+              "route_from", "route_to", "waste_ics_url"}
     for k, v in d.items():
         if k in simple:
             set_setting(k, ",".join(v) if isinstance(v, list) else str(v))
@@ -335,3 +340,36 @@ def api_calendar():
             events.append({"calendar": cal["name"], "title": "Fehler: " + str(e), "time": "", "sort": "99"})
     events.sort(key=lambda e: e["sort"])
     return jsonify({"date": today.isoformat(), "events": events, "calendars": get_json_setting("calendars", [])})
+
+
+@app.get("/api/waste")
+def api_waste():
+    url = get_setting("waste_ics_url").strip()
+    if not url:
+        return jsonify({"error": "Bitte in den Einstellungen die persönliche ICS-URL des Erlanger Abfallkalenders hinterlegen."}), 400
+    url = url.replace("webcal://", "https://")
+    if urlparse(url).scheme not in {"http", "https"}:
+        return jsonify({"error": "Ungültige ICS-URL"}), 400
+    today = date.today()
+    end = today + timedelta(days=2)
+    out = []
+    try:
+        resp = requests.get(url, timeout=15)
+        resp.raise_for_status()
+        parsed = icalendar.Calendar.from_ical(resp.content)
+        for ev in recurring_ical_events.of(parsed).between(today, end + timedelta(days=1)):
+            dt = ev.get("DTSTART").dt
+            event_date = dt.date() if isinstance(dt, datetime) else dt
+            if today <= event_date <= end:
+                title = str(ev.get("SUMMARY", "Abfuhr"))
+                if not any(word in title.lower() for word in ("abfuhr", "leerung", "abhol", "müll", "tonne", "sack")):
+                    continue
+                out.append({"date": event_date.isoformat(),
+                            "weekday": ["Montag", "Dienstag", "Mittwoch", "Donnerstag",
+                                        "Freitag", "Samstag", "Sonntag"][event_date.weekday()],
+                            "title": title, "location": str(ev.get("LOCATION", "")) or None})
+        out.sort(key=lambda x: x["date"])
+        return jsonify({"location": "Dechsendorf", "days": 3, "collections": out,
+                        "source": "Persönlicher Abfallkalender der Stadt Erlangen"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
