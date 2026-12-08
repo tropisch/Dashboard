@@ -10,7 +10,7 @@ Widgets: Wetter (DWD), Fahrt mit Stau (TomTom), Aktien-Widgets, Depot, Kalender,
 5. Updates: "Pull and redeploy" mit "Re-build image".
 
 ## Müllabfuhr
-Persönliche ICS-/webcal-URL des Erlanger Abfallkalenders in Einstellungen eintragen. Das Widget zeigt alle Termine der nächsten 3 Tage; bei Fehlern werden Diagnoseinfos angezeigt.
+Der Erlanger Abfallkalender ist bereits als Standard-ICS hinterlegt. Das Widget zeigt alle Termine der nächsten 3 Tage und bietet eine Diagnose bei Problemen.
 
 ## Widgets
-Widgets sind per Drag & Drop verschiebbar. Die Reihenfolge wird automatisch gespeichert.
+Widgets werden per Maus am ⠿-Griff gezogen und beim Loslassen am nächstgelegenen Rasterplatz abgelegt. Die Reihenfolge wird gespeichert.

@@ -24,6 +24,8 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
            "Accept": "text/calendar, application/json, */*"}
 EXCHANGES = {"Tradegate": ".DE", "Xetra": ".DE", "Frankfurt": ".F",
              "NASDAQ": "", "NYSE": "", "LSE": ".L"}
+WASTE_ICS = ("webcal://erlangen.mein-abfallkalender.online/ical.ics?sid=7879&cd=inline&ft=6&fu=webcal_other"
+             "&fp=next_30&wids=150,153,152,151,149&uid=219387&pwid=34f0403ce7&cid=24")
 
 
 def db():
@@ -40,9 +42,20 @@ def init_db():
                     "weather_location": "Berlin", "weather_lat": "52.52", "weather_lon": "13.405",
                     "route_from": "Berlin", "route_to": "Potsdam",
                     "stock_widgets": "[]", "holdings": "[]", "calendars": "[]",
-                    "waste_ics_url": ""}
+                    "waste_ics_url": WASTE_ICS}
         for k, v in defaults.items():
             con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
+        # Migration für bestehende Installationen
+        widgets = get_setting("widgets", "")
+        if "waste" not in widgets.split(","):
+            widgets = (widgets + ",waste").strip(",")
+            set_setting("widgets", widgets)
+        order = get_setting("widget_order", "")
+        if "waste" not in order.split(","):
+            order = (order + ",waste").strip(",")
+            set_setting("widget_order", order)
+        if not get_setting("waste_ics_url"):
+            set_setting("waste_ics_url", WASTE_ICS)
 
 
 init_db()
@@ -346,42 +359,43 @@ def api_calendar():
 def api_waste():
     raw_url = get_setting("waste_ics_url").strip()
     if not raw_url:
-        return jsonify({"error": "Bitte in den Einstellungen die persönliche ICS-URL des Erlanger Abfallkalenders hinterlegen."}), 400
-    url = raw_url.replace("webcal://", "https://").replace("http://", "https://")
-    if urlparse(url).scheme != "https":
-        return jsonify({"error": "Ungültige ICS-URL"}), 400
+        return jsonify({"error": "Keine ICS-URL konfiguriert."}), 400
+    candidates = [raw_url.replace("webcal://", "https://")]
+    if raw_url.startswith("http://"):
+        candidates.append(raw_url.replace("http://", "https://"))
     today = date.today()
-    out = []
-    debug = {"url_host": urlparse(url).netloc, "days_checked": []}
-    try:
-        resp = requests.get(url, headers=HEADERS, timeout=20, allow_redirects=True)
-        debug["http_status"] = resp.status_code
-        debug["content_type"] = resp.headers.get("Content-Type", "")
-        debug["bytes"] = len(resp.content or b"")
-        resp.raise_for_status()
-        text = resp.content.decode(resp.encoding or "utf-8", errors="replace")
-        debug["is_ical"] = text.lstrip().upper().startswith("BEGIN:VCALENDAR")
-        parsed = icalendar.Calendar.from_ical(resp.content)
-        calendar = recurring_ical_events.of(parsed)
-        for offset in range(3):
-            day = today + timedelta(days=offset)
-            day_events = calendar.at(day)
-            debug["days_checked"].append({"date": day.isoformat(), "events": len(day_events)})
-            for ev in day_events:
-                dt = ev.get("DTSTART").dt
-                event_date = dt.date() if isinstance(dt, datetime) else dt
-                title = str(ev.get("SUMMARY", "Abfuhr"))
-                out.append({"date": event_date.isoformat(),
-                            "weekday": ["Montag", "Dienstag", "Mittwoch", "Donnerstag",
-                                        "Freitag", "Samstag", "Sonntag"][event_date.weekday()],
-                            "title": title,
-                            "location": str(ev.get("LOCATION", "")) or None})
-        out.sort(key=lambda x: (x["date"], x["title"]))
-        return jsonify({"location": "Dechsendorf", "days": 3, "collections": out,
-                        "debug": debug,
-                        "source": "Persönlicher Abfallkalender der Stadt Erlangen"})
-    except requests.HTTPError as e:
-        return jsonify({"error": f"ICS-Abruf fehlgeschlagen: HTTP {e.response.status_code}",
-                        "debug": {**debug, "response": e.response.text[:300]}}), 502
-    except Exception as e:
-        return jsonify({"error": f"ICS konnte nicht verarbeitet werden: {e}", "debug": debug}), 502
+    out, debug = [], {"attempts": [], "days_checked": []}
+    last_error = None
+    for url in candidates:
+        try:
+            resp = requests.get(url, headers=HEADERS, timeout=20, allow_redirects=True)
+            attempt = {"url_host": urlparse(url).netloc, "status": resp.status_code,
+                       "content_type": resp.headers.get("Content-Type", ""),
+                       "bytes": len(resp.content or b"")}
+            debug["attempts"].append(attempt)
+            resp.raise_for_status()
+            text = resp.content.decode(resp.encoding or "utf-8", errors="replace")
+            attempt["is_ical"] = text.lstrip().upper().startswith("BEGIN:VCALENDAR")
+            parsed = icalendar.Calendar.from_ical(resp.content)
+            calendar = recurring_ical_events.of(parsed)
+            for offset in range(3):
+                day = today + timedelta(days=offset)
+                day_events = calendar.at(day)
+                debug["days_checked"].append({"date": day.isoformat(), "events": len(day_events)})
+                for ev in day_events:
+                    dt = ev.get("DTSTART").dt
+                    event_date = dt.date() if isinstance(dt, datetime) else dt
+                    out.append({"date": event_date.isoformat(),
+                                "weekday": ["Montag", "Dienstag", "Mittwoch", "Donnerstag",
+                                            "Freitag", "Samstag", "Sonntag"][event_date.weekday()],
+                                "title": str(ev.get("SUMMARY", "Abfuhr")),
+                                "location": str(ev.get("LOCATION", "")) or None})
+            out.sort(key=lambda x: (x["date"], x["title"]))
+            return jsonify({"location": "Dechsendorf", "days": 3, "collections": out,
+                            "debug": debug,
+                            "source": "Persönlicher Abfallkalender der Stadt Erlangen"})
+        except Exception as e:
+            last_error = str(e)
+            debug["attempts"][-1]["error"] = last_error
+    return jsonify({"error": f"ICS konnte nicht abgerufen oder verarbeitet werden: {last_error}",
+                    "debug": debug}), 502
