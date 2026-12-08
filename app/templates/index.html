@@ -20,6 +20,7 @@ th,td{text-align:left;padding:.3rem;border-bottom:1px solid #334155}
 form,.grid{display:grid;gap:.5rem;margin-top:.7rem}
 .row{display:flex;gap:.5rem}.big{font-size:1.8rem;font-weight:700}
 .x{background:#ef4444;color:#fff;padding:.1rem .4rem}
+.warn{color:#fbbf24}.ok{color:#4ade80}
 label{display:block;font-size:.85rem}
 </style></head><body>
 <header><h1>Mein Dashboard</h1><button onclick="toggleSettings()">Einstellungen</button></header>
@@ -78,8 +79,8 @@ $('geo_res').innerHTML=G.map((g,i)=>`<option value="${i}">${esc(g.name)}, ${esc(
 $('geo_res').classList.remove('hidden');pickGeo()}
 function pickGeo(){const g=G[$('geo_res').value];if(!g)return;$('weather_location').value=g.name;$('weather_lat').value=g.latitude;$('weather_lon').value=g.longitude}
 async function weather(){try{const d=await j('/api/weather');$('weather').innerHTML=`<b>${esc(d.location)}</b><div class=big>${d.temperature??'-'} °C</div>${esc(d.condition)}<br>Wind ${d.wind_speed??'-'} km/h · Feuchte ${d.humidity??'-'} %<br><span class=small>${esc(d.source)}</span>`}catch(e){$('weather').textContent=e.message}}
-async function route(){try{const d=await j('/api/route');const t=d.traffic_min!=null?`<div class=big>${d.traffic_min} Min.</div>Mit Verkehr (Verzögerung ${d.incidents} Min.)<br><span class=small>Ohne Verkehr: ${d.duration_min} Min.</span>`:`<div class=big>${d.duration_min} Min.</div><span class=small>Ohne Live-Verkehr (TOMTOM_API_KEY setzen)</span>`;
-$('route').innerHTML=`<b>${esc(d.from)} → ${esc(d.to)}</b><br>${d.distance_km} km${t}`}catch(e){$('route').textContent=e.message}}
+async function route(){try{const d=await j('/api/route');const cls=d.delay_min>=10?'warn':'ok';
+$('route').innerHTML=`<b>${esc(d.from)} → ${esc(d.to)}</b><div class=big>${d.duration_min} Min.</div>${d.distance_km} km<br><span class="${cls}">Stauverzögerung: ${d.delay_min} Min.</span><br><span class=small>Ohne Verkehr: ${d.free_flow_min??'-'} Min. · Quelle: TomTom</span>`}catch(e){$('route').textContent=e.message}}
 async function stock(){try{const d=await j('/api/stock');const ch=d.previous_close?((d.price/d.previous_close-1)*100):null;
 $('stock').innerHTML=`<b>${esc(d.symbol)}</b> (${esc(d.exchange)})<div class=big>${eur(d.price)} ${esc(d.currency)}</div>${ch==null?'':'Tagesänderung: '+ch.toFixed(2)+' %'}`}catch(e){$('stock').textContent=e.message}}
 async function portfolio(){try{const d=await j('/api/portfolio');

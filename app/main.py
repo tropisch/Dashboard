@@ -2,7 +2,7 @@ import os
 import sqlite3
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import icalendar
 import recurring_ical_events
@@ -16,8 +16,7 @@ app.secret_key = os.environ.get("SECRET_KEY", "dev-secret")
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/app/data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "dashboard.db"
-ORS_API_KEY = os.environ.get("ORS_API_KEY", "")
-TOMTOM_API_KEY = os.environ.get("TOMTOM_API_KEY", "")
+TOMTOM_API_KEY = os.environ.get("TOMTOM_API_KEY", "").strip()
 
 EXCHANGES = {"Tradegate": ".DE", "Xetra": ".DE", "Frankfurt": ".F",
              "NASDAQ": "", "NYSE": "", "LSE": ".L"}
@@ -114,40 +113,41 @@ def api_weather():
         return jsonify({"error": str(e)}), 502
 
 
-def geocode_ors(q):
-    r = requests.get("https://api.openrouteservice.org/geocode/search",
-                     params={"api_key": ORS_API_KEY, "text": q, "size": 1}, timeout=10)
+def tomtom_geocode(q):
+    r = requests.get(f"https://api.tomtom.com/search/2/geocode/{quote(q)}.json",
+                     params={"key": TOMTOM_API_KEY, "limit": 1, "countrySet": "DE,AT,CH,NL,FR,PL,CZ,DK,BE,LU,IT"},
+                     timeout=10)
     r.raise_for_status()
-    return r.json()["features"][0]["geometry"]["coordinates"]
+    res = r.json().get("results", [])
+    if not res:
+        raise ValueError(f"Ort nicht gefunden: {q}")
+    p = res[0]["position"]
+    return p["lat"], p["lon"]
 
 
 @app.get("/api/route")
 def api_route():
-    if not ORS_API_KEY:
-        return jsonify({"error": "ORS_API_KEY fehlt (Stack-Variable setzen)."}), 400
+    if not TOMTOM_API_KEY:
+        return jsonify({"error": "TOMTOM_API_KEY fehlt (Stack-Variable setzen)."}), 400
     start, end = get_setting("route_from"), get_setting("route_to")
     try:
-        a, b = geocode_ors(start), geocode_ors(end)
-        r = requests.post("https://api.openrouteservice.org/v2/directions/driving-car",
-                          headers={"Authorization": ORS_API_KEY},
-                          json={"coordinates": [a, b]}, timeout=20)
+        a, b = tomtom_geocode(start), tomtom_geocode(end)
+        loc = f"{a[0]},{a[1]}:{b[0]},{b[1]}"
+        r = requests.get(f"https://api.tomtom.com/routing/1/calculateRoute/{loc}/json",
+                         params={"key": TOMTOM_API_KEY, "traffic": "true", "travelMode": "car",
+                                 "computeTravelTimeFor": "all"}, timeout=20)
         r.raise_for_status()
         s = r.json()["routes"][0]["summary"]
-        out = {"from": start, "to": end, "distance_km": round(s["distance"] / 1000, 1),
-               "duration_min": round(s["duration"] / 60), "traffic_min": None, "incidents": None}
-        if TOMTOM_API_KEY:
-            try:
-                loc = f"{a[1]},{a[0]}:{b[1]},{b[0]}"
-                t = requests.get(
-                    f"https://api.tomtom.com/routing/1/calculateRoute/{loc}/json",
-                    params={"key": TOMTOM_API_KEY, "traffic": "true", "travelMode": "car"}, timeout=20)
-                t.raise_for_status()
-                ts = t.json()["routes"][0]["summary"]
-                out["traffic_min"] = round(ts["travelTimeInSeconds"] / 60)
-                out["incidents"] = round(ts.get("trafficDelayInSeconds", 0) / 60)
-            except Exception as e:
-                out["traffic_error"] = str(e)
-        return jsonify(out)
+        free = s.get("noTrafficTravelTimeInSeconds")
+        return jsonify({
+            "from": start, "to": end,
+            "distance_km": round(s["lengthInMeters"] / 1000, 1),
+            "duration_min": round(s["travelTimeInSeconds"] / 60),
+            "free_flow_min": round(free / 60) if free else None,
+            "delay_min": round(s.get("trafficDelayInSeconds", 0) / 60),
+            "arrival": s.get("arrivalTime")})
+    except requests.HTTPError as e:
+        return jsonify({"error": f"TomTom-Fehler {e.response.status_code}: {e.response.text[:200]}"}), 502
     except Exception as e:
         return jsonify({"error": str(e)}), 502
 
