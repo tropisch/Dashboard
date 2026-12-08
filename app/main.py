@@ -2,7 +2,6 @@ import json
 import os
 import re
 import sqlite3
-import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlparse
@@ -233,13 +232,18 @@ def ysym(symbol, exchange):
     return symbol + EXCHANGES.get(exchange, "")
 
 
-def history_7d(ticker):
-    hist = ticker.history(period="8d")
+def history_series(ticker, days=7):
+    hist = ticker.history(period=f"{days + 1}d")
     if hist.empty:
-        return [], None
-    closes = [(idx.strftime("%Y-%m-%d"), float(row["Close"])) for idx, row in hist.iterrows()]
-    trend = ((closes[-1][1] / closes[0][1]) - 1) * 100 if len(closes) > 1 and closes[0][1] else None
-    return closes, trend
+        return []
+    return [{"date": idx.strftime("%Y-%m-%d"), "value": float(row["Close"])}
+            for idx, row in hist.iterrows()]
+
+
+def trend_percent(series):
+    if len(series) < 2 or not series[0]["value"]:
+        return None
+    return (series[-1]["value"] / series[0]["value"] - 1) * 100
 
 
 @app.get("/api/stock")
@@ -253,10 +257,10 @@ def api_stock():
     try:
         t = yf.Ticker(ysym(symbol, ex))
         fi = t.fast_info
-        hist, trend = history_7d(t)
+        hist = history_series(t, 7)
         return jsonify({"id": wid, "symbol": symbol, "name": w.get("name") or symbol, "exchange": ex,
                         "price": fi["last_price"], "previous_close": fi["previous_close"],
-                        "currency": fi["currency"], "trend_7d": trend, "history": hist})
+                        "currency": "EUR", "trend_7d": trend_percent(hist), "history": hist})
     except Exception as e:
         return jsonify({"error": f"Kurs nicht verfügbar: {e}"}), 502
 
@@ -265,12 +269,16 @@ def api_stock():
 def api_portfolio():
     holdings = get_json_setting("holdings", [])
     res, tv, tc = [], 0.0, 0.0
-    daily = {}
+    daily7 = {}
+    profit_history = {}
+    first_purchase = None
     for h in holdings:
         try:
             t = yf.Ticker(ysym(h["symbol"], h.get("exchange", "Tradegate")))
             cur = float(t.fast_info["last_price"])
             d0 = datetime.strptime(h["purchase_date"], "%Y-%m-%d").date()
+            if not first_purchase or d0 < first_purchase:
+                first_purchase = d0
             hist = t.history(start=d0.isoformat(), end=(d0 + timedelta(days=7)).isoformat())
             hp = float(hist["Close"].iloc[0]) if not hist.empty else None
             qty = h.get("quantity")
@@ -283,18 +291,28 @@ def api_portfolio():
             pct = (profit / cost * 100) if cost else None
             tv += val
             tc += cost
-            hist7, _ = history_7d(t)
-            for d, close in hist7:
-                daily[d] = daily.get(d, 0) + qty * close
+            hist7 = history_series(t, 7)
+            for x in hist7:
+                daily7[x["date"]] = daily7.get(x["date"], 0) + qty * x["value"]
+            full = t.history(start=first_purchase.isoformat(), period="max") if first_purchase else t.history(period="1mo")
+            for idx, row in full.iterrows():
+                d = idx.strftime("%Y-%m-%d")
+                profit_history[d] = profit_history.get(d, 0) + qty * float(row["Close"])
             res.append({**h, "quantity": qty, "current_price": cur, "purchase_price": hp,
                         "current_value": val, "cost": cost, "profit": profit, "profit_percent": pct,
                         "history": hist7})
         except Exception as e:
             res.append({**h, "error": str(e)})
     profit = tv - tc
-    history = [{"date": d, "value": v} for d, v in sorted(daily.items())][-7:]
+    history7 = [{"date": d, "value": v} for d, v in sorted(daily7.items())][-7:]
+    if first_purchase:
+        profit_series = [{"date": d, "value": v - tc} for d, v in sorted(profit_history.items())
+                         if d >= first_purchase.isoformat()]
+    else:
+        profit_series = []
     return jsonify({"holdings": res, "total_value": tv, "total_cost": tc, "profit": profit,
-                    "profit_percent": profit / tc * 100 if tc else 0, "history": history})
+                    "profit_percent": profit / tc * 100 if tc else 0,
+                    "history": history7, "profit_history": profit_series})
 
 
 @app.get("/api/calendar")
